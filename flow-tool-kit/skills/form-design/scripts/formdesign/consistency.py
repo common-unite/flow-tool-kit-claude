@@ -45,6 +45,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402
 import apiname  # noqa: E402
+import buildlist  # noqa: E402  who the plan says fills the form in
 import copyrules  # noqa: E402
 import orgprinciples  # noqa: E402
 import patterns  # noqa: E402  the design system's common sections: each one's own subtitle
@@ -842,7 +843,7 @@ class _Follow:
         self.applied = org.setdefault("applied", [])
         self.done = {(a.get("id"), a.get("key")) for a in self.applied if isinstance(a, dict)}
         self.original = originalrule.adds_nothing(plan)
-        self.public = "public" in str((plan.get("intake") or {}).get("audience") or "").lower()
+        self.public = buildlist.guests_may(plan)
         self.built = planrules.is_built(plan)  # a form in the org keeps what it shows
         self.lines = []
 
@@ -1240,7 +1241,7 @@ def _long_lists(rows: list) -> str:
 
 
 def _staff_only(rows: list) -> str:
-    return ("Your forms use the two-list picker for several choices, which is for staff forms; on this public form "
+    return ("Your forms use the two-list picker for several choices, which is for forms only staff fill in. Here "
             + (f"{_said_label(rows[0])} is check boxes." if len(rows) == 1 else f"these are check boxes: {', '.join(map(_said_label, rows))}."))
 
 

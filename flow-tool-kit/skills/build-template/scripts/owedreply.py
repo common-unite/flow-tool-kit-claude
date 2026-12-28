@@ -2,7 +2,11 @@
 
 The draw prints a reply that says what the form creates, and form-design's reply_check.py says READY when all of it is in the message that goes out. A build question over a reply that never was
 READY asks for a yes to a design the person has not read. So the dry run stops first: it prints that reply and the one command that goes on, and writes nothing but the word in its own file that there
-is no question yet. A yes given to such a reply (--approved) is to words they did not have, and stops the same way.
+is no question yet.
+
+Once a build was asked for, its question stands until it has its answer (`stands`, `answered`). A change of the design, or its library, is then drawn in between, and that draw's reply never went out with the
+question under it: the person read "there is no other question" while one was open, or got the canvas's reply a second time in place of the build they asked for (the walk of issue 826). The draw now names
+the dry run, and the dry run prints one reply: what changed, and its question.
 
 Python 3 standard library only.
 """
@@ -10,13 +14,15 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shlex
 import sys
 
+import onequestion
 import siblings
 
 HERE = pathlib.Path(__file__).resolve().parent
-THEIRS = "<their whole answer to that reply>"
+ASKED = "build-asked.json"
 STOPPED = "Nothing was asked or written: the last reply printed about this design was never READY, so the person has not read all of it."
 
 
@@ -32,15 +38,50 @@ def owed(plan: pathlib.Path) -> list[str]:
     return replycheck.owed(design)
 
 
+def _kept(plan) -> pathlib.Path:
+    return pathlib.Path(plan).resolve().parent / ASKED
+
+
+def stands(plan, argv: list) -> None:
+    """The person asked for this build. Said in the form's folder, where form-design's draw reads it (its replycheck.build_again)."""
+    _kept(plan).write_text(json.dumps({"again": again(argv)}, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def standing(plan) -> bool:
+    return _kept(plan).is_file()
+
+
+def answered(plan) -> None:
+    if plan:
+        _kept(plan).unlink(missing_ok=True)
+
+
+def of_the_change(printed: list) -> list[str]:
+    """What the draw's reply says of the change: no question of its own, and nothing the first reply said. Of a whole first reply, only that it is drawn, and where: the question names what counts."""
+    changed, out = str(printed[0]).startswith("THE REPLY TO THIS CHANGE"), []
+    for line in printed[1:]:
+        if line.startswith((*onequestion.LEAD, "END OF THE REPLY")):
+            break
+        text = re.sub(r"^\d+\. ", "", line)
+        if text.strip() and "?" not in onequestion.QUOTED.sub("", text) and "Nothing is in Salesforce yet." not in text and (changed or not out or text.startswith("Your canvas: ")):
+            out.append(text)
+    return [*out[:4], *(x for x in out[4:] if x.startswith("Your canvas: "))]
+
+
+def together(plan, printed: list, ask: str) -> None:
+    """The one reply, printed and kept as the draw keeps its own."""
+    import builtreply
+    design = pathlib.Path(plan).resolve().parent / "design"
+    was = json.loads((design / "reply.json").read_text(encoding="utf-8"))
+    said = "\n".join(of_the_change(printed))
+    builtreply.show(design, [said, ask], mine="sentence of yours" in printed[0])
+    now = json.loads((design / "reply.json").read_text(encoding="utf-8"))
+    (design / "reply.json").write_text(json.dumps({**now, "stands": was.get("stands") or now["lines"], "printed": ["THE REPLY TO THIS CHANGE, said as printed:", *now["lines"], "END OF THE REPLY"]}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def again(argv: list) -> str:
-    """The same command; the yes it was given is replaced by the one that is still to come."""
-    words = [str(x) for x in argv]
-    for n, word in enumerate(words):
-        if word == "--approved" and n + 1 < len(words):
-            words[n + 1] = THEIRS
-        elif word.startswith("--approved="):
-            words[n] = f"--approved={THEIRS}"
-    return shlex.join(["python3", str(HERE / "buildtemplate.py"), *words])
+    """The same command."""
+    return shlex.join(["python3", str(HERE / "buildtemplate.py"), *map(str, argv)])
 
 
 def stop(reply: list, argv: list, out=None) -> int:

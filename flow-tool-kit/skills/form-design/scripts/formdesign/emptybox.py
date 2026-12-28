@@ -21,6 +21,7 @@ import shlex
 
 from . import askedfor, conditions, planrules
 import paymentstep  # noqa: E402  the shared lib, on the path through planrules
+import reusedcomponent  # noqa: E402  names in one phrase
 
 KEEP, KEEP_BILLING = "empty_boxes", "billing"
 BILLED = "left out with the payment, which this design leaves for later"
@@ -307,6 +308,9 @@ def apply(plan: dict, before: list | None = None, ir: dict | None = None) -> lis
             shown = "" if mine else str((unsettled.get(section.get("component")) or {}).get("source_rule") or "").rstrip(".")
             if shown:  # the original's own rule, by what the form can read: the box shows once a prefill or a link has filled it, and to nobody else
                 section["condition"], section["shown_when_filled"] = _filled_rule(section), shown
+                for row in plan.get("decisions") or []:  # it is not shown to everyone after all
+                    if str(row.get("what")).startswith(f"{unsettled[section['component']].get('label')!r} is shown to everyone for now"):
+                        row.update(what=f"{_title(section)}: shown when it is filled in. The source shows it only when {shown}", why="The source decides it by a value people never see: the reply says it and the person decides")
                 now.append(("shown", section.get("component")))
                 if now[-1] not in before:
                     lines.append(f"{_title(section)}: shown when it is filled in (the original: {shown})")
@@ -350,13 +354,18 @@ def left(plan: dict) -> set:
     return {str(f.get("source_id")) for box in plan.get("left_off") or [] for f in box["section"].get("fields") or [] if f.get("source_id")}
 
 
-def said(plan: dict) -> list[str]:
-    """For the reply: each box that is not drawn, what was in it, and what brings it back."""
-    out = [f"“{_title(s)}” is hidden until {str(s['condition']['label']).removesuffix(' is filled in')} is filled in. Your original shows it only when {s['shown_when_filled']}, a value people "
-           "never see. A prefill flow fills it in for the people it is for, so tell me if you want that."
+def said(plan: dict) -> list[tuple[str, str]]:
+    """(each box that is not drawn, what was in it, and what brings it back; the same for all of its kind in the reply's few words)."""
+    hides = [f"“{_title(s)}”" for p in planrules.pages(plan) for s in p.get("sections") or [] if s.get("shown_when_filled") and s.get("condition")]
+    out = [(f"“{_title(s)}” is hidden until {str(s['condition']['label']).removesuffix(' is filled in')} is filled in. Your original shows it only when {s['shown_when_filled']}, a value people "
+           "never see. A prefill flow fills it in for the people it is for, so tell me if you want that.",
+            f"{reusedcomponent.some(hides)} {'shows' if len(hides) == 1 else 'show'} once people fill in what {'it needs' if len(hides) == 1 else 'they need'}: your original decides it by a value people never see.")
            for p in planrules.pages(plan) for s in p.get("sections") or [] if s.get("shown_when_filled") and s.get("condition")]
     pages = {str(p.get("Page_Label__c")) for p in planrules.pages(plan)}
-    for box in [b for b in plan.get("left_off") or [] if b["why"] != "billing"]:  # that one is said with the payment (paymentstep.waiting)
+    boxes = [b for b in plan.get("left_off") or [] if b["why"] != "billing"]  # that one is said with the payment (paymentstep.waiting)
+    for box in boxes:
+        same = [f"“{_title(b['section'])}”" for b in boxes if b["why"] == box["why"]]
+        gone = f"{reusedcomponent.some(same)} {'is' if len(same) == 1 else 'are'} left out" + (" until the payment is on." if box["why"] == "payment" else f", because nothing fills {'it' if len(same) == 1 else 'them'} in yet.")
         names = [str(f.get("label") or "").strip(" :*") for f in box["section"].get("fields") or [] if not planrules.is_address_part(f)]
         listed = f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0]
         page = str(box["page"].get("Page_Label__c") or "").strip(" :*")
@@ -365,7 +374,7 @@ def said(plan: dict) -> list[str]:
         why = {"payment": f"It shows {listed}, which nobody types, and with the payment left for later nothing gives {one}",
                "locked": f"It shows {listed}, which nobody types, and nothing in this design gives {one}"}[box["why"]]
         back = {"payment": "It comes back when the payment is turned on"}.get(box["why"], "It comes back once a prefill flow gives them, so tell me if you want that")
-        out.append(f"{what}. {why}. {back}.")
+        out.append((f"{what}. {why}. {back}.", gone))
     return out
 
 

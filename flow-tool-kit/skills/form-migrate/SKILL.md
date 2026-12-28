@@ -1,6 +1,6 @@
 ---
 name: form-migrate
-description: Reads an existing form into a field plan for a Flow Tool Kit (FTK) Form Template in Salesforce: FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. Use for "convert this form"; run ftk-start first if it has not run yet.
+description: Reads an existing form into a field plan for a Flow Tool Kit (FTK) Form Template in Salesforce, from FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. Use for "convert this form"; run ftk-start first if it has not run yet.
 ---
 
 # Form Migrate

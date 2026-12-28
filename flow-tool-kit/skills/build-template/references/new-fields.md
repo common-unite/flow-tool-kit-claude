@@ -60,12 +60,12 @@ It (`value_set`) is never in that list and never covered by its yes: it changes 
 python3 scripts/globalsets.py offer _forms/<slug>/plan.json --org <org-alias>
 ```
 
-It reads every field in the org that uses the set and prints one `ask` per value: that it updates a global value set used across several fields, every one of those fields, and "Are you sure you want to add this value?". Show it word for word, alone in its message, and end the turn. The person decides.
+It reads every field in the org that uses the set and prints one `ask` per value: that it updates a global value set used across several fields, and every one of those fields. Show it word for word, alone in its message, and end the turn. The person decides.
 
 - **Every field, or it is not asked.** A `no_offer` is said as it is, and nothing is offered: the list may be incomplete, or the set belongs to a package. Never a list from the plan, a guess or a query of your own.
-- **The answer** goes through `globalsets.py record --set <name> --value <value> --words "<their words>"`. In those words a vague go-ahead is refused ("go with your recommendation", "continue", an earlier yes): ask the same question again.
+- **The answer** goes through `python3 scripts/globalsets.py record _forms/<slug>/plan.json --set <name> --value <value> --words "<their words>"`. Only a plain yes to that question counts, never an earlier one: on anything else ask the same question again.
 - **No is a full answer:** the value stays out, the question is listed as a follow-up, and the rest goes on.
-- **On the yes,** the steps of [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md): retrieve the set fresh, `globalsets.py prepare`, `globalsets.py compare`, deploy that one file. A difference, or a refused or failed deploy, is a stop.
+- **On the yes,** the steps of [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md): retrieve the set fresh, `python3 scripts/globalsets.py prepare _forms/<slug>/plan.json --set <name> --value <value> --file <the retrieved file> --org <org-alias>`, `python3 scripts/globalsets.py compare _forms/<slug>/plan.json --set <name> --value <value> --file <the file to deploy>`, deploy that one file. A difference, or a refused or failed deploy, is a stop.
 - **In claude.ai chat nothing is offered,** because chat cannot list every field that uses the set: name the value, and say it is added in Claude Code, or in Setup by someone who sees every field. The build never waits for it.
 
 ## Without the yes

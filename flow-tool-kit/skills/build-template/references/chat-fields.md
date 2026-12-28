@@ -13,7 +13,7 @@ A generic field fits: ask step 1 first. They chose new fields: run the dry run w
    - **A Claude Code session** (local or claude.ai/code, by the which-surface.md rule) that builds through the connector adds `--surface code --org <alias>` to this and every `newfields.py` step here.
 2. **Chat creates them.** `newfields.py plan.json --chat fields --rows <file> --out fields.json` prints the question. The one yes covers every field in it. Then:
    - **`next --org` gives every field's create at once: send them all in one message, as parallel tool calls**, record each answer with `sent`, in any order, then `next` again. When the printed `skillId` is refused, `next` says to run discover and describe once, for all of them.
-   - One whose answer may have worked is looked for by name first; not there, it goes once more under the same yes: no new question.
+   - One whose answer may have worked is looked for by name first; not there, it goes once more under the same yes.
    - A field the org refused (`results` with `success` false, whatever the status) is said with its own error once every answer is in, and asked about again.
    - Then one Tooling read gives every field's stored name, which goes in the plan and is used from there.
    - `reads` prints one definition read per field (a Tooling query gives Metadata for one record at most): send them together, save each under its step, then one `check`, whose `fields` names each field that failed and why.

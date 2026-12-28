@@ -546,8 +546,8 @@ def parse(html_text: str) -> FormModel:
         )
 
     if model.custom_scripts:
-        from ... import ladder  # the one sentence about scripts (issue 477: "each needs a rebuild decision", then "none does")
-        model.findings.append(ladder.scripts_said(model.custom_scripts))
+        from ... import ladder
+        model.findings.append(ladder.scripts_noted(model.custom_scripts))
     return model
 
 

@@ -1,6 +1,6 @@
 # A form's first canvas in chat: load, then draw once
 
-Read right after ftk-start's page, in chat, for a form to convert or describe. This page and the spec guide are all a first canvas reads; a refused draw names its own page. `<ftk-start>` is this skill's folder; `<form-design>` and `<form-migrate>` are beside it. One command each, as many as fit in one message.
+Read right after ftk-start's page, in chat, for a form to convert or describe. This page and the spec guide are all a first canvas reads, and a third, `spec-more.md`, only for one of the rarer cases section 2 names; a refused draw names its own page. `<ftk-start>` is this skill's folder; `<form-design>` and `<form-migrate>` are beside it. One command each, as many as fit in one message.
 
 ## 1. The first reply: the source and what the account holds, together
 
@@ -10,7 +10,7 @@ Read right after ftk-start's page, in chat, for a form to convert or describe. T
 - **A public FormAssembly link:** `python3 -I <form-migrate>/scripts/capture_public.py <form id> _forms/formassembly-<form id> "<form name>"`. A STOP line: read it in Claude in Chrome as it prints (`<form-migrate>/references/chat-extraction.md` if stuck).
 - **Any other link:** open it in Claude in Chrome, checked first (off: say how to turn it on, beside the look question). The page is read from its link, so nobody downloads, saves or attaches it; the only fallback is pasting the questions and choices.
 - **A link:** one line says what the form creates in Salesforce.
-- **A brief:** `python3 <ftk-start>/../../shared/lib/patterns.py --brief "<the description>"`. No look question: go on in this reply. A date, amount or name that looks wrong is kept as written and said in the reply's assumptions; County only when they ask for it; offer only what these pages say Flow Tool Kit does.
+- **A brief:** `python3 <ftk-start>/../../shared/lib/patterns.py --brief "<the description>"`. No look question: go on in this reply. A date, amount or name that looks wrong is kept as written and said in one line of the reply; County only when they ask for it; offer only what these pages say Flow Tool Kit does.
   - A guardian, an age rule, a grant platform or a section the matcher lacks: read `references/brief-mode.md`.
 
 **What the account holds:** ToolSearch for the artifacts tools, then list this account's artifacts once. No org read before the canvas: no describe, query or catalog. Read each file by its path, all in one step, saved as it came.
@@ -27,8 +27,7 @@ The catalog's common sections need no read: the source's read matches them. No o
 ## 2. The read, the spec, one draw
 
 1. **The read:** `python3 <form-design>/scripts/first_pass.py _forms/<slug> --pdf <file> --look <original or optimised> --request -`, with `<<'REQUEST'` ... `REQUEST` after it around their first message, word for word; the same for a link: no `--pdf`, its one read is done.
-   - **A brief:** `_forms/brief-<slug> --capture - <<'CAPTURE'` ... `CAPTURE`, the capture `{"platform": "brief", "form_name", "description": "<their words>", "coverage": {"conditions": "none_exist"}, "pages": [{"name", "intro", "show_when": "Date of Birth::under 18", "repeat": true, "fields": [{"label", "type", "required", "options", "help", "note"}]}]}`.
-   - **Its pages:** only the `asked` sections, in order, their asked parts once, each by its `pattern`, never its questions: `{"common": "emergency_contact"}`; consents are its `common` lines, a page each (`{"common": "consents waiver"}`, the person's own statement in `"intro"`); plus only what differs (`"without"`: its `more_parts`; `"labels": {"Phone": "Best phone"}`; `"fields"`: questions added).
+   - **A brief:** the command `--brief` printed under `next`, its capture filled in as it says: its pages are the sections they asked for and only those, never a common section's questions typed again. A consent they worded has their statement in its `"intro"`.
    - Contact details bring the Address after the person's section; references: one page "References", `"repeat": true`, four parts once; a signature: Printed Name, Date, the pad; no certification or signature unasked.
 
    It prints the source once, the lines to follow (`TITLES`, `REPEATS`, `DATES`, `MULTI`) and `LOADED:` for what is here: a file it says is missing is read now. In the same message read the spec guide, `<form-design>/references/spec.md`.
@@ -48,7 +47,7 @@ The catalog's common sections need no read: the source's read matches them. No o
 
 ## 3. The reply
 
-**Say the finished reply the draw prints,** first line to last (its output cut off before it: the first line has the command that prints it whole), with your assumptions and any difference left as short lines where it says. It holds the one ask, the build line and the canvas link, so nothing is added after it: no second question, no file, no "Tell me which org". Nothing is written between steps, no note to yourself, no long dash, and no name of the workings (skill, script, file, folder).
+**Say the finished reply the draw prints,** first line to last (its output cut off before it: the first line has the command that prints it whole), and nothing else: it has the link, what the person has to know or decide, how to go on and the one ask. The one line of yours it can take, under its points, is a date, amount or name of theirs that looks wrong. No list of pages, sections or settings, no second question, no file, no "Tell me which org". Nothing is written between steps, no note to yourself, no long dash, and no name of the workings (skill, script, file, folder).
 
 ## After "All sections drawn"
 

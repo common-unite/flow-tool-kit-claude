@@ -37,6 +37,7 @@ A shape the plan sets without an answered `shape_asked`, or JSON on anything but
 
   A match-the-original design (a source form with `intake.source_fidelity` answered `original`, selected or asked for) is the exception: it keeps only the source's own words, so no page description or subtitle is asked for. Every section still needs its `Title__c`, the source's heading, because the stages accordion names each section.
 - **Rules are built exactly.** Every page, section and field rule needs a label (its purpose in plain words, at most 40 characters), a field, an operator the package evaluates and a value. After the build, the rules in the org are counted by level and must equal the plan's, or the build fails.
+
 ## Questions, choices and addresses
 
 - **Choice options**: every Picklist and MultiPicklist shows exactly the plan's options, in its order, with its labels (the field's option subset and option settings), never every value the field holds. The build checks them against the field's values for the record type the form uses and names any the org lacks, because the package drops such a value without a word; the round trip compares the options the form draws with the plan's. A field that offers none of the planned values stops the build: the form would show the field's own (a Never to Always scale for a gift's frequency).

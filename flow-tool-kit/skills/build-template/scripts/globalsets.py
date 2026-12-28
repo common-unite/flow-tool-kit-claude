@@ -7,7 +7,7 @@
     python3 globalsets.py compare <plan.json> --set <name> --value <value> --file <the file to deploy>
 
 A global value set's values reach every field that uses the set, so a value is added to one only after the person is told so,
-every one of those fields is named, and they answer yes to "Are you sure you want to add this value?". That is its own question
+every one of those fields is named, and they answer yes to that one question. It is asked
 in its own message, never part of newfields.py's list and never covered by its yes. The person decides.
 
 offer     reads the org and prints that question for each value the plan adds to a set (add_values on a field with a value_set).
@@ -35,6 +35,7 @@ import html
 import json
 import pathlib
 import re
+import shlex
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -42,15 +43,16 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 import chatbuild  # noqa: E402  the one yes check, chat's
 import newfields  # noqa: E402
+import onequestion  # noqa: E402  the one place that words a question
+import plainyes  # noqa: E402  what a no is
 from sforg import BuildError, Org, quoted  # noqa: E402
 
 N = "FlowToolKit__"
 CHUNK = 25          # fields whose Metadata is read in one query
 TABLES = 20         # objects whose fields are listed in one query
 FRESH = 15 * 60     # a retrieved file older than this is not fresh
-SURE = "Are you sure you want to add this value? Reply \"yes\" to go ahead."
-# A yes is chat's yes (chatbuild.why_not); these are the plain no's to it besides chat's own.
-NO = re.compile(r"^(?:leave it out|skip it|never)\b", re.I)
+# A yes is chat's yes (chatbuild.why_not); these are the plain no's to it besides plainyes.is_plain_no.
+NO = re.compile(r"(?:no,? )?(?:leave it out|skip it|never)[.!]?", re.I)
 
 
 class Incomplete(Exception):
@@ -141,13 +143,11 @@ def users(org, found: dict, own: str) -> list[dict]:
 
 
 # ---------------------------------------------------------------- the offer
-def question(found: dict, value: str, fields: list[dict]) -> str:
-    one = len(fields) == 1
-    return (f"This updates a global value set, {found.get('MasterLabel') or found['DeveloperName']} ({found['DeveloperName']}), which is used "
-            + ("by one field. " if one else f"across {len(fields)} fields. ")
-            + f"Adding {value} to it changes {'that field' if one else 'every one of them'}:\n"
-            + "\n".join(f"- {u['object_label']} ({u['object']}): {u['label']} ({u['field']})" for u in fields)
-            + f"\nThe value to add: {value}. {SURE}")
+def question(found: dict, value: str, fields: list[dict]) -> dict:
+    one, called = len(fields) == 1, found.get("MasterLabel") or found["DeveloperName"]
+    where = onequestion.listed([f"{u['label']} on {u['object_label']}" for u in fields])
+    return onequestion.put([f"{called} is one list of choices that {'one field uses' if one else f'{len(fields)} fields share'}: {where}.", f"{value} then shows in {'that field' if one else 'every one of them'}. Nothing else of the list changes."],
+                           "add", f"{value} to {called}", of=("value", "choice", "option"), names=[value])
 
 
 def wanted(plan: dict) -> list[dict]:
@@ -181,8 +181,9 @@ def offers(org, plan: dict) -> list[dict]:
                 row["no_offer"] = (f"{found['DeveloperName']} already has {item['value']} (it may be inactive, or not offered by the record type), so there is "
                                    "nothing to add to the set. Read the values again into field_values and record_type_values.")
             else:
-                row.update(fields=fields, ask=question(found, item["value"], fields))
-                plan.setdefault("global_value_answers", []).append({"set": item["set"], "value": item["value"], "answer": "asked", "ask": row["ask"],
+                asked = question(found, item["value"], fields)
+                row.update(fields=fields, ask=asked["text"])
+                plan.setdefault("global_value_answers", []).append({"set": item["set"], "value": item["value"], "answer": "asked", "ask": row["ask"], "asks": asked["asks"],
                                                                     "fields": [f"{u['object']}.{u['field']}" for u in fields]})
         except Incomplete as error:
             row["no_offer"] = (f"The list of fields that use {item['set']} may be incomplete: {error}. So adding {item['value']} is not offered. "
@@ -192,32 +193,21 @@ def offers(org, plan: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- the answer
-def yes_state(asked: dict | None = None, name: str = "", value: str = "") -> dict:
-    """The question as chat's yes check reads it: its words as offer printed them, and what a yes to it may name."""
-    asked = asked or {}
-    text = asked.get("ask") or (f"The value to add: {value}. {SURE}" if value else SURE)
-    return {"question": {"text": text}, "namespace_check": {"name": None},
-            "yes_to": {"only_yes": True, "do": ["add"], "what": ["value", "choice", "option"], "names": [x for x in (value,) if x],
-                       "where": [f"to {x}" for x in ("it", "the set", "this set", "the value set", "the global value set", *[x for x in (name,) if x])]}}
-
-
-def answer_of(words: str, asked: dict | None = None, name: str = "", value: str = "") -> str | None:
-    """yes, no, or None for anything else. A yes is what chat takes as a plain yes to this question (chatbuild.why_not), nothing more."""
+def answer_of(words: str, asked: dict) -> str | None:
+    """yes, no, or None for anything else. A yes is what every question of these skills takes as one (chatbuild.why_not)."""
     said = re.sub(r"\s+", " ", str(words or "").replace("’", "'")).strip()
-    if chatbuild.NO.match(said) or NO.match(said):
+    if plainyes.is_plain_no(said, asked.get("asks")) or NO.fullmatch(said):
         return "no"
-    if re.search(r"\b(?:everything|all of|the list|whatever)\b", said, re.I):
-        return None  # said of a list of questions, and this value is one that asks its own
-    return "yes" if chatbuild.why_not(yes_state(asked, name, value), str(words or "")) is None else None
+    return "yes" if chatbuild.why_not({"question": asked}, str(words or "")) is None else None
 
 
 def record(plan: dict, name: str, value: str, words: str) -> dict:
     asked = entry(plan, name, value)
     if not asked:
         raise BuildError(f"{value} in {name} was not asked yet: run offer and show its question first. An answer to any other question is not this one.")
-    answer = answer_of(words, asked, name, value)
+    answer = answer_of(words, asked)
     if not answer:
-        raise BuildError(f"\"{words}\" is not a plain yes or no to \"{SURE}\", so nothing is recorded and nothing changes. Ask the same question "
+        raise BuildError(f"\"{words}\" is not a plain yes or no to that question, so nothing is recorded and nothing changes. Ask the same question "
                          "again, word for word, and end the turn.")
     asked.update(answer=answer, said=str(words))
     return asked
@@ -346,7 +336,9 @@ def main(argv=None) -> int:
                            "A no_offer is said as it is and nothing is asked."}
         elif args.action == "record":
             row = record(plan, args.name, args.value, args.words)
-            out = {"recorded": row, "next": "Retrieve the set fresh, then prepare, compare and deploy that one file (extending-the-org.md)." if row["answer"] == "yes"
+            out = {"recorded": row, "next": f"Retrieve the set fresh (sf project retrieve start --metadata \"GlobalValueSet:{args.name}\" --target-org <org-alias>). Then "
+                   f"python3 {shlex.join([str(pathlib.Path(__file__).resolve()), 'prepare', args.plan, '--set', args.name, '--value', args.value])} --file <the retrieved file> --org <org-alias>, the same with compare in "
+                   "place of prepare, and deploy that one file when it passes." if row["answer"] == "yes"
                    else "The value stays out: list the question as a follow-up and go on with the rest. Never ask it again on your own."}
         elif args.action == "prepare":
             out = {"copy": prepare(Org(args.org), plan, path, args.name, args.value, pathlib.Path(args.file)),

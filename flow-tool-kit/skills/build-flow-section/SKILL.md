@@ -1,6 +1,6 @@
 ---
 name: build-flow-section
-description: Builds a Flow Tool Kit Flow Section, the screen flow inside a Form Template page section, for logic a form component or formula cannot do: picking from records in the org, branching on org data, a short multi-step process, or calculating across records. Use to build, fix or upgrade a Flow Section.
+description: Builds a Flow Tool Kit Flow Section, the screen flow inside a Form Template page section, for logic a form component or formula cannot do, such as picking from records in the org, branching on org data, a short multi-step process, or calculating across records. Use to build, fix or upgrade a Flow Section.
 ---
 
 # Build Flow Section

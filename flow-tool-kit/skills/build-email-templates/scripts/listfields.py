@@ -424,11 +424,7 @@ def chat(new: list[dict], form: str, read, org, cb) -> tuple[list[dict], list[st
     account = {**cb.read("account", f"SELECT CreatedById, {', '.join(cb.SET_FIELDS)} FROM PermissionSet WHERE Id = '{cb.whole_id('set')}'", "account", "The account this chat is connected with: read."), "field": "CreatedById", "reads_back": "set"}
     given = [{**r, "waits_for": cb.waits(r)} for r in newfields.assignments(cb.whole_id("set"), {"people": [cb.whole_id("account")], "names": [wholebuild.OWN]})]
     one = len(new) == 1
-    lines = [f"It also needs {'a new field' if one else 'new fields'}. {KEPT}",
-             *(f"- New field: {f['label']} ({newfields.stored(f['name'], org.namespace)}), a formula on Form Submission that shows the choices of {f['source_label']} {how(f)}. It knows "
-               f"every choice there now ({f['choices']}), in {order_said(f)}: {in_words(f['order'])}; one added later shows only once it is added to the formula." for f in new),
-             f"- New permission set: {label} (API name {name}), with Read on {'that field' if one else 'those fields'} and nothing else, given to {wholebuild.OWN}. "
-             "Salesforce shows a field in an email only to a user who can read it.",
-             f"One yes covers all of it. If you would rather have no new field, say so: the email then shows the choices as Salesforce keeps them, and says that {NOTE}."]
+    lines = [f"It also needs {'a new field' if one else f'{len(new)} new fields'}: " + "; ".join(f"{f['label']} shows the choices of {f['source_label']} {how(f)}, in {order_said(f)}. A choice added later shows only once it is added to it" for f in new) + ".",
+             f"A new permission set, {label}, lets {wholebuild.OWN} read {'it' if one else 'them'}: an email shows a field only to somebody who can read it."]
     # what needs no answer of the one before it stands side by side, so it can be sent together (chatemail.py go): the two reads, then who can read what
     return [free_still, *creates, made, *names, account, *[{**r, "wave": "access"} for r in (*access, *given)]], lines

@@ -1,6 +1,6 @@
 ---
 name: design-to-blocks
-description: Designs Experience Cloud pages with the FlowToolKit Site Blocks design system, as a review canvas at desktop and phone width, before build-site-pages builds them: a landing, donation or program page, a portal, a listing, a record page, a microsite or a whole new site. Use for "can you build a page in the site?", "can you design a new site?", "could you build a donation landing page?", or turning someone else's design into site blocks.
+description: Designs Experience Cloud pages with the FlowToolKit Site Blocks design system, as a review canvas at desktop and phone width, before build-site-pages builds them (a landing, donation or program page, a portal, a listing, a record page, a microsite or a whole new site). Use for "can you build a page in the site?", "can you design a new site?", "could you build a donation landing page?", or turning someone else's design into site blocks.
 ---
 
 # Design to Blocks

@@ -53,6 +53,15 @@ def now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def no_read(folder: pathlib.Path) -> str:
+    """What reads the source when nothing did yet, each kind with its command (issue 828)."""
+    here = pathlib.Path(__file__).resolve().parents[1]
+    skills = here.parents[1]
+    return (f"{folder / 'ir.json'} is not written yet: the source is read first. A PDF: python3 {here / 'first_pass.py'} {folder} --pdf <the file>. A FormAssembly link: python3 -I "
+            f"{skills / 'form-migrate' / 'scripts' / 'capture_public.py'} <form id> _forms/formassembly-<form id> \"<form name>\". A description: python3 "
+            f"{skills.parent / 'shared' / 'lib' / 'patterns.py'} --brief \"<their words>\", which prints the next command.")
+
+
 def start(folder: pathlib.Path) -> None:
     """The read begins: the last read's start is the one kept, so a wait for the person's answer is never counted."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -244,25 +253,20 @@ def org_kind(org: str, index: dict | None, org_id: str | None) -> str:
     return buildlist.kind_named(org)
 
 
-def target(plan: dict, folder: pathlib.Path, config: dict | None) -> tuple[str, str]:
-    """(the org the build question names, "" for no question; what to say when nobody has checked it), made for the reply from this
-    folder's own files: the config, the library and the spec's org line. An org line that matches nothing here is asked about in its own
-    words, never dropped and never another org: a fresh chat has no config, and the build's first read settles which org it is."""
+def not_checked(plan: dict, folder: pathlib.Path, config: dict | None) -> str:
+    """What the reply says of an org they named that nobody has checked, "" when there is none: from this folder's own files, the config, the library and the spec's org line, in the
+    person's own words, never another org's. A fresh chat has no config, and the build's first read settles which org it is."""
     intake = plan.get("intake") or {}
-    from . import orgread
-    read = orgread.says(plan)
-    if read is not None:  # the org's own answer (issue 734)
-        return read, ""
+    if (intake.get("org_read") or {}).get("name") or not intake.get("org_unresolved"):  # the org's own answer (issue 734)
+        return ""
     met = intake.get("library") if isinstance(intake.get("library"), dict) else {}
     index = (savedlibrary.read(place(folder, str(met.get("folder") or LIBRARY))) or {}).get("index")
-    if not intake.get("org_unresolved"):
-        return (build_in(index if met else None, config, intake.get("org_id")) or {}).get("says", ""), ""
     line = asked_org(org_line(folder))[0]
     if not line:
-        return "", ""
+        return ""
     here = [(build_in(index, config, k) or {}).get("says") or str((v or {}).get("name") or k) for k, v in ((config or {}).get("orgs") or {}).items()]
-    return line, (f"I have not checked {line} yet" + (f": it is not one of the orgs set up here ({', '.join(here)})" if here else "")
-                  + ". The build reads which org it is, and whether it is a sandbox or production, before anything is written.")
+    return (f"I have not checked {line} yet" + (f": it is not one of the orgs set up here ({', '.join(here)})" if here else "")
+            + ". The build reads which org it is, and whether it is a sandbox or production, before anything is written.")
 
 
 def loaded(folder: pathlib.Path) -> list[str]:

@@ -1,6 +1,6 @@
 ---
 name: build-form-component
-description: Chooses, designs and writes Flow Tool Kit Form Components: reusable blocks of questions or display content, as metadata, record or JSON. Use to make questions a reusable component, or to change one.
+description: Chooses, designs and writes Flow Tool Kit Form Components, the reusable blocks of questions or display content, as metadata, record or JSON. Use to make questions a reusable component, or to change one.
 ---
 
 # Build Form Component

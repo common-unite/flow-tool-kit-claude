@@ -1352,9 +1352,9 @@ def main(argv=None):
             if report["metadata"]:
                 print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias>")
             elif any(b.get("action") for b in report["built"].values()):
-                print(f"  python3 consolidate.py deploy {args.conversion} --target-org <org-alias>")
+                print(f"  python3 {pathlib.Path(__file__).resolve()} deploy {args.conversion} --target-org <org-alias>")
             print(f"  sf apex run --file {work / 'repoint.apex'} --target-org <org-alias>")
-            print(f"  python3 consolidate.py roundtrip {args.conversion} --target-org <org-alias>")
+            print(f"  python3 {pathlib.Path(__file__).resolve()} roundtrip {args.conversion} --target-org <org-alias>")
             return 0
         if args.command == "deploy":
             conversion = load_json(args.conversion)

@@ -4,11 +4,11 @@ A form with new fields used to be four questions, each with its own yes: the fie
 run (buildtemplate.py --dry-run --chat) now names all of it in the build's own question, and one yes covers exactly what that question
 named:
 
-    prepare   while the fields are not in the org yet: what the build will create first, read from the org and worded (its `lines`),
-              and what those words cover, exactly (`covers`): every field's whole definition, the permission set's name and label, who gets it
+    prepare   while the fields are not in the org yet: what the build will create first, read from the org,
+              and what the question covers of it, exactly (`covers`): every field's whole definition, the permission set's name and label, who gets it
     carried   each step's own file (newfields.py --chat fields, access and assign, then the dry run again) is written as before and
               compared with that, and the form with the plan the question was about (`as_planned`). Nothing in it that the question did
-              not name: the same yes goes with it. Anything else, or a yes too old: the step asks its own question, which starts with what was not named
+              not name: the same yes goes with it. Anything else, or a yes too old: the step asks its own question, with one line above it that says why
 
 The yes is believed only from the sealed file of this chat it was given in (chatbuild.py). Somebody who is not signed in, and a set of
 another's making, are never part of it: newfields.py stops or asks about each on its own. Python 3 standard library only.
@@ -28,13 +28,13 @@ import time
 import chatbuild as cb
 import madesofar
 import newfields
+import onequestion
 import savedanswers
 import orgfacts
 import orgsets
 import unmoved
 from sforg import BuildError
 
-ONE_YES = ("One yes covers everything named here and nothing else. Whatever comes up that is not named here, I ask about first.")
 ASK = ("ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, which prints the steps in order. Somebody's name "
        "instead of a yes, or nobody: run this again with --give-to \"<name>\" (or nobody), and ask the question it prints")
 COVERED = "Nothing to ask: the yes to the whole build named all of this. chatbuild.py next gives what to do now"
@@ -66,7 +66,7 @@ def redrawn(now: dict, then: dict, namespace: str | None = None) -> list[str]:
 
 
 def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: str | None = None, create: bool = False) -> dict | None:
-    """What the build creates before the form: {"covers", "lines"}. {} when where the answers go is the person's choice first (a generic
+    """What the build creates before the form: {"covers", "creates", "rows", "new_form", "who"}. {} when where the answers go is the person's choice first (a generic
     field fits one, or chat cannot create one yet): newfields.py --home asks it, and `create` says they chose new fields. None while a
     read is missing."""
     only = sorted(missing)
@@ -98,19 +98,12 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
     these = "this field" if len(creates) == 1 else f"these {len(creates)} fields"
     rows = newfields.summary(plan, only)
     lines = [f"- The new field {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + newfields.short_said(r) for r in rows]
-    if have:
-        lines += [f"- Read and Edit on {these} and nothing else, added to the permission set {name}, which I made for this form before"
-                  + (f". Whoever has it will see and fill in {these}" if library else f". {newfields.said_held(held)} {'has' if len(held) == 1 else 'have'} it, and will see and fill in {these}" if held else ". Nobody has it yet")]
-    else:
-        lines += [f"- The permission set {label} (API name {name}), with Read and Edit on {these} and nothing else",
-                  f"- That permission set given to {who['said']}" + ("" if who["people"] else f": nobody sees {these} until somebody has it"),
-                  f"To give it to somebody{' else' if who['people'] else ''}, say their name instead of yes" + (", or say nobody." if who["people"] else ".")]
+    if not have:
+        lines += [f"- The permission set {label} (API name {name}), with Read and Edit on {these} and nothing else"]
     full = creates[0]["body"]["fullName"].split(".", 1)[1]
     prefixed = [f"Your org puts {space}__ in front of every new name, so {full.removeprefix(f'{space}__')} is stored as {full}."] if (space := check["namespace"]) else []
-    change = ["Before the form, it creates what the form needs and your org does not have:", *lines, *([] if have else filter(None, [newfields.for_whom(plan)])),
-              *newfields.left_out(plan, space),  # the form's other fields of the org's own, never opened (issue 679)
-              *([cb.namespace_line(check, full)] if only else []), ONE_YES]
-    return {"covers": covers, "creates": creates, "rows": rows, "new_form": [*(x.partition(": nobody sees")[0] for x in lines), *prefixed], "lines": change}  # new_form: said in a new form's own question (newquestion, which says who sees them once), lines: in a change's
+    return {"covers": covers, "creates": creates, "rows": rows, "new_form": [*lines, *prefixed],  # new_form: its names and values, for the reply after the build
+            "who": who["said"].partition(", the account your library")[0] if who else ""}
 
 
 def person(give_to: str | None, reader) -> dict:
@@ -135,8 +128,9 @@ def person(give_to: str | None, reader) -> dict:
 
 
 # ---------------------------------------------------------------- each step, against what the yes named
-def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=(), learned=()) -> list[str]:
-    """What this step would do that the question did not name, in words. Empty: the yes covers all of it."""
+def unnamed(state: dict, covers: dict, asked: dict | None = None) -> list[str]:
+    """What this step would do that the question did not name, in words. Empty: the yes covers all of it. asked: the file of that question. A new form is held to its plan (redrawn), and a change to one
+    also to each thing the question said changes (`changes`): a record somebody edited since would change in another way."""
     creates = [r for r in state["requests"] if r["kind"] != "read"]
     if state.get("change") == "fields":
         return [f"the field {r['label']}" for r in creates if covers["fields"].get(r["body"]["fullName"]) != digest(r["body"])]
@@ -158,9 +152,8 @@ def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=(), learned=()
             out.append(f"giving it to {', '.join(gives.get('names') or ['them'])}")
         return out + [f"that it lets them {x}" for x in gives.get("opens") or ["do anything"] if x not in {f"see and change {f}" for f in covers["fields"]}]
     if "build_mode" in state:
-        facts = [*(state.get("learned") or []), *learned]
-        known = {x for line in (*asked_lines, *done_lines) for x in without_learned(facts, line)}
-        return [x.removeprefix("- ") for x in without_learned(facts, state.get("full") or cb.as_asked(state["ask"])) if x not in known and not only_counts(state, x)]
+        known = {" ".join(x.split()) for x in (asked or {}).get("changes") or []}
+        return [x.removeprefix("- ") for x in state.get("changes") or [] if " ".join(x.split()) not in known]
     return ["this change"]
 
 
@@ -195,23 +188,6 @@ def renamed(state: dict, wanted: dict) -> bool:
     before, with the same fields, given to nobody the question did not name. It is told, and never asked about again (issue 723). Adding to a set that is there is not this."""
     return bool(state.get("change") == "access" and "id" not in wanted and not state.get("set_record") and state.get("permission_set") != wanted["name"]
                 and re.fullmatch(re.escape(wanted["name"]) + r"_\d+", str(state.get("permission_set"))))
-
-
-def without_learned(learned: list, text: str) -> list[str]:
-    """The lines of the form's question that say what this build does. Left out is what it only learned from the org (`learned`: who can fill it in, a choice the org's
-    list lacks, a form of the same name): it creates nothing more, so it is told and never asked about again (issue 723). A changed plan is redrawn's."""
-    for fact in sorted((x for x in learned if x.strip()), key=len, reverse=True):
-        text = text.replace(fact, "")
-    return [" ".join(x.split()) for x in text.split("\n") if x.strip()]
-
-
-def learned_since(state: dict, asked: str) -> list[str]:
-    return [x for x in state.get("learned") or [] if x.strip() and x not in asked]
-
-
-def only_counts(state: dict, line: str) -> bool:
-    """A line of an update's question that says how many records it saves and where. Each change has a line of its own under it, and those are what is compared (issue 723)."""
-    return (state.get("yes_to") or {}).get("do") == ["update"] and bool(re.match(r"Update this form in .*\d+ .*:$|- Page \d+(?:, |$)(?!of )", line))
 
 
 def usable(old: dict, new: dict) -> str | None:
@@ -255,7 +231,7 @@ def past(old: dict, step: str, out: str | None) -> None:
         cb.sealed(old)
 
 
-def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows: str | None = None) -> dict:
+def carried(new: dict, old: dict, then: dict | None = None, rows: str | None = None) -> dict:
     """The step's file with the whole build's yes, when that question named all it does. Else its own question, which says first what was not named.
     `then`, for the form: the plan that question was about.
     rows: the step's own file of answers. When they came after that yes, just now, they are the read that follows a yes, and the first change does
@@ -263,9 +239,10 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows:
     old_yes = usable(old, new)
     if new.get("change") == "fields":  # the first thing this yes writes: the form's own records are looked at before it too
         new["requests"] = [*unmoved.ahead(old), *new["requests"]]
-    left = [] if old_yes else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines, old.get("learned") or ())
+    left = [] if old_yes else unnamed(new, old["whole"]["covers"], old)
     if not old_yes and "build_mode" in new:  # the form itself: its question names pages and sections, so each question on them is held to the plan
-        left += redrawn(new.get("as_planned") or {}, then or {}, (new.get("namespace_check") or {}).get("namespace"))
+        if changed := redrawn(new.get("as_planned") or {}, then or {}, (new.get("namespace_check") or {}).get("namespace")):
+            left += cb.whatchanged.between(old, new) or changed
     if not old_yes and not left:
         cb.asked_last().over(new)  # the step's own question is never asked
         unmoved.as_asked(new, old)
@@ -276,7 +253,7 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows:
             names = next((r for r in new["requests"] if "names_of" in r), None)
             new["requests"] = [r for r in new["requests"] if r is not names]
             new.update({"names_of": names["names_of"]} if names else {})
-        news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), old.get("full") or "", cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []
+        news = [x for x in new.get("learned") or [] if x not in (old.get("learned") or [])]
         if renamed(new, old["whole"]["covers"]["set"]) if old.get("whole") else False:
             was = old["whole"]["covers"]["set"]
             was["made_as"] = new["permission_set"]  # the step that gives it to the person the question named looks for this one
@@ -294,8 +271,8 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows:
         old["active"] = cb.now().isoformat()  # the build goes on, so its yes is not one left for hours
         cb.sealed(old)
         return cb.sealed(new)
-    why = f"I ask again, because {old_yes}." if old_yes else f"Your yes did not name this, so I ask about it on its own: {'; '.join(left)}."
-    new["question"] = cb.question(f"{why}\n{cb.as_asked(new['ask'])}", like=new["question"])
+    left = onequestion.listed(left, 5)
+    new["question"] = onequestion.again(new["question"], old_yes[:1].upper() + old_yes[1:] if old_yes else f"Your yes did not name this: {left}")
     new["ask"] = new["question"]["text"]
     return cb.sealed(new)
 
@@ -318,6 +295,7 @@ def still_stands(file: str | None, first: bool = False) -> dict:
     yes yet, so all it was made of stands (issue 803)."""
     try:
         old = cb.load(pathlib.Path(file)) if file else {}
+        first = first and not (old.get("steps") or {}).get("fields")  # run once already: what the org lacked then may be there now, and is never made twice (issue 806)
         settled = (old.get("whole") or {}).get("read" if first else "settled") or {}
         if not settled or not old.get("yes") or cb.stale(old) or cb.now() - datetime.datetime.fromisoformat(old["whole"]["settled_at"]) > cb.SETTLED_FOR:
             return {}

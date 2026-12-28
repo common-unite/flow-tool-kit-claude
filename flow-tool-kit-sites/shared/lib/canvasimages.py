@@ -312,10 +312,19 @@ def calls(result: dict, canvas: str | None, mode: str, record_command: str) -> l
     return lines
 
 
-def record(blobs_path, pending_path, returned: dict) -> list[str]:
-    """Write each returned /_blob/ url into blobs.json with what was uploaded or copied (sha1, size, where from). `returned`
-    maps a name in uploads.json, the file uploaded or its file name, or a copied asset's id, to the url the reply gave."""
+def record(blobs_path, pending_path, returned) -> list[str]:
+    """Write each returned /_blob/ url into blobs.json with what was uploaded or copied (sha1, size, where from). `returned`, a dict or
+    its JSON, maps a name in uploads.json, the file uploaded or its file name, or a copied asset's id, to the url the reply gave."""
     pending = json.loads(pathlib.Path(pending_path).read_text()) if pathlib.Path(pending_path).is_file() else {}
+    names = [x["name"] for x in [*(pending.get("files") or []), *(pending.get("copies") or [])]]
+    shape = "It takes " + json.dumps({n: f"/_blob/<the id its call returned{' for it' if len(names) > 1 else ''}>" for n in names or ["<a picture's name>"]}) + ", in single quotes"
+    if isinstance(returned, str):
+        try:
+            returned = json.loads(returned)
+        except ValueError:
+            raise Refused(f"what the PICTURES calls returned could not be read as JSON. {shape}") from None
+    if not isinstance(returned, dict):
+        raise Refused(f"what the PICTURES calls returned is one object. {shape}")
     by = {}
     for u in pending.get("files") or []:
         by.update({u["name"]: u, u["file"]: u, pathlib.Path(u["file"]).name: u})
@@ -326,10 +335,10 @@ def record(blobs_path, pending_path, returned: dict) -> list[str]:
     done = []
     for key, url in returned.items():
         if not BLOB.match(str(url)):
-            raise Refused(f"{key}: {url!r} is not a /_blob/<id> url; give each url exactly as the reply returned it")
+            raise Refused(f"{key}: {url!r} is not a /_blob/<id> url; give each url exactly as the reply returned it. {shape}")
         item = by.get(key) or by.get(pathlib.Path(str(key)).name)
         if not item:
-            raise Refused(f"{key} is not in uploads.json; run the draw again, then upload or copy what it lists")
+            raise Refused(f"{key} is no picture this design waits for. {shape if names else 'It waits for none: run the draw again without --record-blobs'}")
         copied = "id" in item
         blobs[item["name"]] = {"url": url, "size": item.get("size"), "via": "copy" if copied else "upload",
                                **({"from": item.get("from"), "from_id": item["id"]} if copied else {"sha1": item.get("sha1")})}

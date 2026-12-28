@@ -23,9 +23,9 @@ How every Flow Tool Kit skill asks a question, in every round. Ask only what the
 ## The reply says the run's lines
 
 - **The reply's first line is the printed one,** as printed: before the look question, the READ line the read prints (every reader prints it; the fillable check gives no count of its own); after a draw, the opening the run prints. Nothing comes before it: not a skill's name ("ftk-start is the front door"), not what runs next, not a note. A reply nothing printed for (an open request's one question) opens with its question.
-- **The first reply that stays in view says the plugin's version and the read's line,** as printed: the version under its first line ("Flow Tool Kit (Forms), version 2.2.117."). Words before a clickable question card fold away, so the reply after its answer says both. Nothing was read: `python3 ../../shared/lib/siblings.py --version` prints it.
-- **Every count and every ask is a printed line, said as printed.** A printed line has no label to say (the READ line starts "I read"), and a FormAssembly page's scripts are its one printed sentence, the same in every reply.
-- **Whose count it is:** the source's counts are the READ line's; the form's are the draw's facts line. The closing ask is the one line the draw prints as "The reply's one ask", and each line it prints as a statement is said as that statement. Nothing else in a reply states a count or asks a question: no count worked out from the source, no second "Want any of them?", "Tell me which to add" or "Tell me which org".
+- **The first reply that stays in view says the plugin's version and the read's line,** as printed: the version under its first line ("Flow Tool Kit (Forms), version 2.2.118."). Words before a clickable question card fold away, so the reply after its answer says both. Nothing was read: `python3 ../../shared/lib/siblings.py --version` prints it.
+- **Every count and every ask is a printed line, said as printed.** A printed line has no label to say (the READ line starts "I read"), and what a FormAssembly page runs beyond its questions is its one printed sentence.
+- **Whose count it is:** the source's counts are the READ line's; the form's are the draw's. The one ask is the one the draw prints, and each line it prints as a statement is said as that statement. Nothing else in a reply states a count or asks a question: no count worked out from the source, no second "Want any of them?", "Tell me which to add" or "Tell me which org".
 
 ## The shape of a question
 
@@ -80,7 +80,7 @@ Apart from the look of a source form and the read of a fillable PDF, a form is d
 
 - **No round of questions about the gaps before the draft, and none after it.** A gap is never turned into a question because it feels important: the wording, the senders, Save Progress, images, reviewers, the program, the edition, the audience, requiredness, shapes and page structure all have a recommendation.
 - **A correction is one line.** Change the plan and the draft, never ask back about the rest.
-- **Whose look the form has is always one of the assumptions.** A brand kit that was found and is not on the form, or the offer to make one, is the reply's one ask: a closing line of the first canvas's reply, before its link, printed by the drawing. It blocks nothing, and no answer is a no: the form keeps the look it was drawn with. When it is asked, when a kit is on the first draw, and when it is offered: [brand-kit.md](brand-kit.md), Finding a kit and reading it.
+- **Whose look the form has is always one of the assumptions.** A brand kit that was found and is not on the form, or the offer to make one, is the reply's one ask: the last line of the first canvas's reply, printed by the drawing. It blocks nothing, and no answer is a no: the form keeps the look it was drawn with. When it is asked, when a kit is on the first draw, and when it is offered: [brand-kit.md](brand-kit.md), Finding a kit and reading it.
 
 ## What blocks the build
 
@@ -92,7 +92,6 @@ Only these are asked, and only when one is real for this form, after the draft a
 | The org's type is unknown and the form saves people | The conversion setup returns no values: adding a Contact to an Account means something different in NPSP, Nonprofit Cloud and regular Salesforce | With the draft, only with an org connected. No org connected: an assumption (regular Salesforce), checked when one is |
 | NPSP or Nonprofit Cloud without the Flow Tool Kit extension, no earlier answer, and the form saves people | The conversion setup returns no values until it is installed or declined | With the draft: install it first (recommended), or build your own |
 | A shared component would be changed in place | It changes every form that uses it; never a default | Its own question, naming everything it reaches |
-| A suggestion (the signature, I certify): "Do you want to add a certification statement and signature?" has no answer | build-template writes nothing while it is unanswered; the draft is never stopped | With the draft, once: on the For you to decide board and in the closing lines |
 | New fields the org lacks | build-template stops and writes nothing | When the build starts, once, with every field listed: it is the build's own yes ([org-changes.md](org-changes.md)). In chat, where the answers go is asked first when a generic field fits ([org-connector.md](org-connector.md), A field the org lacks) |
 | A `[placeholder]` still in an email's words | build-email-templates refuses to build the email | When the emails are built. The draft avoids it ("reply to this email") where it can |
 

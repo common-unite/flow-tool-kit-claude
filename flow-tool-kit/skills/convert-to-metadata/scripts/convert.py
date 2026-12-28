@@ -1420,8 +1420,8 @@ def command_build(args):
     if report.get("action"):
         print(f"wrote components/<Name>.json, repoint.apex and rollback.apex to {work} (no record files: Builder Request deploys them)")
         print("Next, with the person's yes for each:")
-        print(f"  python3 convert.py deploy {args.conversion} --target-org <org-alias>")
-        print(f"  python3 convert.py verify {args.conversion} --target-org <org-alias>")
+        print(f"  python3 {pathlib.Path(__file__).resolve()} deploy {args.conversion} --target-org <org-alias>")
+        print(f"  python3 {pathlib.Path(__file__).resolve()} verify {args.conversion} --target-org <org-alias>")
         print(f"  sf apex run --file {work / 'repoint.apex'} --target-org <org-alias>")
         return 0
     print(f"wrote {len(report['written'])} metadata files to {args.out}" +
@@ -1431,7 +1431,7 @@ def command_build(args):
     print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias>")
     if report["labels"]:
         print(f"  sf project retrieve start --manifest {work / 'labels.xml'} --target-org <org-alias>")
-    print(f"  python3 convert.py verify {args.conversion} --target-org <org-alias>")
+    print(f"  python3 {pathlib.Path(__file__).resolve()} verify {args.conversion} --target-org <org-alias>")
     print(f"  sf apex run --file {work / 'repoint.apex'} --target-org <org-alias>")
     return 0
 

@@ -189,13 +189,14 @@ def _resolve_reference(reference: str, label_to_id: dict[str, str]) -> str:
     Accepts ``Field Label``, ``field_id``, ``Field Label::Option``, or
     ``field_id::Option``. Resolving labels here rather than making the author
     write ids is the difference between a capture a person can write correctly
-    and one they cannot.
+    and one they cannot. Capitals are no difference ("Date of Birth" is the
+    question labeled "Date of birth"), as they are none in a spec's rule.
     """
-    if "::" in reference:
-        field_part, option_part = reference.split("::", 1)
-        field_id = label_to_id.get(field_part.strip(), field_part.strip())
-        return f"{field_id}::{option_part.strip()}"
-    return label_to_id.get(reference.strip(), reference.strip())
+    field_part, choice, option_part = reference.partition("::")
+    named = field_part.strip()
+    field_id = label_to_id.get(named) or next(
+        (known for label, known in label_to_id.items() if label.casefold() == named.casefold()), named)
+    return f"{field_id}::{option_part.strip()}" if choice else field_id
 
 
 def _titles(pages: list, platform: str) -> tuple[list, list[dict]]:

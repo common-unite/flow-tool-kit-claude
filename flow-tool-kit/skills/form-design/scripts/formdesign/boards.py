@@ -47,7 +47,7 @@ class Ctx:
     def __init__(self, plan: dict, images: dict | None = None, slug: str = "form", ir: dict | None = None,
                  image_tags: bool = False, org_style: str | None = None, details: list | tuple = ()):
         self.plan, self.slug, self.ir = plan, slug, ir
-        self.details = details  # what the reply only counts: [(heading, lines)] (closing.details), from the plan before it is drawn
+        self.details = details  # every line the run has for the person, whole: [(heading, lines)] (closing.board), from the plan before it is drawn
         self.org_style = org_style  # issue 556: org_style_line, after the first canvas only
         self.image_tags = image_tags  # chat: pictures are canvas files, drawn only from an <img src> (bannerhtml)
         self.style = planrules.style(plan)
@@ -1293,14 +1293,14 @@ HEADING_PATTERNS = {"stages": "a Stacked page header on each step, filled by the
 
 # A source id ("tfa_978", "q_12") is workings too: the board names questions by their words (issue 461)
 WORKINGS = re.compile(r"\b[A-Za-z]+_[A-Za-z_]+\b|\b[A-Za-z]+_\d+\b|__c\b|\b\w+\.(?:json|py|md|csv)\b|--[a-z]|\b[a-z]+\[\d*\]")
-NOTE_LINE = 200  # a line on the board is short enough to read beside the pages
-RULE_LINE = 480  # a condition that became a narrower one, a choice a field lacks, a payment that waits: said whole, never cut (issue 712)
+NOTE_LINE = 480  # a line on the board is said whole: the reply sends people here for it (issues 712 and 828). Longer is a mistake, and is cut
+SCRIPT_LINE = 200  # with the opening words of a script nobody could read
 LEFT_OUT, LEFT_OUT_LINE = " is left out", 320  # a text left out is said with its why, so its line may be longer
 NOTES_WIDTH, NOTES_TEXT, NOTES_TITLE = 900, 28, 44  # the board's type, in px: the pages' own headings are 28
 
 
 def plain_note(line: str, limit: int = NOTE_LINE) -> str | None:
-    """A note as the board shows it: one short line in plain words, or None when it talks about the run's own workings
+    """A note as the board shows it: one line in plain words, or None when it talks about the run's own workings
     (a line that tells the person to set a plan key is for whoever edits the plan, never for the canvas)."""
     words = " ".join(str(line or "").split()).removeprefix("- ").strip()
     if not words or WORKINGS.search(words):
@@ -1314,7 +1314,7 @@ def change_line(change: dict) -> str | None:
     rule's own wording, which read as a bracketed rule on the board (issue 467)."""
     lead, what, why = "Changed from your original: ", str(change["change"]), change.get("why")
     if not why or not what.endswith(LEFT_OUT):
-        return plain_note(lead + what, RULE_LINE if change.get("rule_read") else NOTE_LINE)
+        return plain_note(lead + what)
     text = what.removesuffix(LEFT_OUT)
     end = (f" (page {change['page']})" if change.get("page") else "") + f"{LEFT_OUT}: {why}"
     room = LEFT_OUT_LINE - len(lead + end)
@@ -1381,7 +1381,7 @@ def _decide(ctx: Ctx) -> list[str]:
     whole = [f"Payment: {paymentstep.waiting(waits)}."] if waits else []
     whole += [f"Flow: {line}" for line in partwords.design(ctx.plan, how=False)]
     whole += [f"Choices to settle: {line}" for line in closing.choices(ctx.plan)] + picture_lines(ctx)
-    return [line for line in [*changes, *(plain_note(line, RULE_LINE) for line in whole), *map(plain_note, lines)] if line]
+    return [line for line in [*changes, *map(plain_note, [*whole, *lines])] if line]
 
 
 # Issue 556: the built form saves only the styles asked for and takes the org's Form Style defaults for the rest (build-template
@@ -1431,7 +1431,7 @@ def script_notes(ir: dict, plan: dict | None = None) -> list[str]:
             where = f"on \u201c{boxes.get(box) or plain(box)}\u201d" if box else "when it opens"
             body = " ".join(str(script.get("body") or "").split())
             line = f"Your original runs a script {where} that was not read. What does it do? Without an answer it is left out."
-            room = NOTE_LINE - len(line) - 4  # its opening words beside it when the line has room and they are plain
+            room = SCRIPT_LINE - len(line) - 4  # its opening words beside it when the line has room and they are plain
             if room > 20 and not WORKINGS.search(body):
                 line += f" ({body[:room - 3]}...)" if len(body) > room else f" ({body})"
             lines.append(line)

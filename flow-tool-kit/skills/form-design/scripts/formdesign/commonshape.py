@@ -9,6 +9,7 @@ submission is not drawn: it is plan.contact_records, decided at the build (patte
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -42,6 +43,8 @@ def _pattern(section: dict, page_label) -> tuple[str | None, bool]:
     """(the other person's common section this section is, whether only its page's title says so). Only a title that
     names it counts: a respondent's own Name and Phone are never Contact 2. A section the starter titled itself
     ("About You", grouped by what its questions ask) is read under its page's title ("Emergency Contact")."""
+    if said := patterns.named_as(section):
+        return said[0] if said[0] in patterns.OTHER_PEOPLE else None, False
     from . import starterlook  # noqa: E402
     own = str(section.get("Header_Title__c") or "").strip()
     titles = [own]
@@ -152,6 +155,8 @@ def references(section: dict, later: list | tuple = (), words: str = "", read: d
 def _holds(pattern: str, section: dict) -> bool:
     """Whether a section `apply` marked as another person's is still theirs: a question of it is on one of that person's packaged
     fields, or its title still names them, and it is not surely another common section by now (issue 719)."""
+    if patterns.named_as(section):
+        return patterns.named_as(section)[0] == pattern
     title = section.get("Header_Title__c") or section.get("Title__c")
     fields = section.get("fields") or []
     theirs = {f"FlowToolKit__{p['field']}" for p in patterns.parts(pattern)}
@@ -169,15 +174,18 @@ def mark(plan: dict) -> None:
     decides the questions, their words and their order. Safe to run again: a section that changed is read again, and the
     two shapes `apply` gives keep their own mark while the section is still that person's (_holds)."""
     before: list = []
+    drawn_before = (plan.get("spec") or {}).get("participants") or []  # how a design of an older version keeps the same word
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
+            if section.get("component") in drawn_before:
+                section["common_said"] = "second_person participant"
             pattern = section.get("common_section")
             if pattern not in patterns.OTHER_PEOPLE or not _holds(pattern, section):
                 if pattern == "references":
                     section.pop("common_rows", None)  # the row limits were the References Repeater's
                 pattern = patterns.best_section(section)
                 # Another person's section is only one whose title says so, and `apply` has marked those (_pattern)
-                if pattern in patterns.OTHER_PEOPLE and not _titled(section.get("Header_Title__c") or section.get("Title__c"), pattern):
+                if pattern in patterns.OTHER_PEOPLE and not patterns.named_as(section) and not _titled(section.get("Header_Title__c") or section.get("Title__c"), pattern):
                     pattern = None
             variant = patterns.variant_of(pattern, section, before) if pattern else None
             for key, value in (("common_section", pattern), ("common_variant", variant)):
@@ -192,22 +200,24 @@ def mark(plan: dict) -> None:
 def _who_is_who(plan: dict) -> None:
     """The people of the form together (issue 741): a camp form asks its parent, its camper and an emergency contact, and each section
     alone cannot say who fills it in. Beside a parent's or the respondent's own section, a student with a birthdate or a grade is who
-    takes part (the Contact 2). A parent's section on a form that asks no other respondent is the respondent's own, Contact 1, once
-    someone else has the one Contact 2 there is: the one who takes part, or the emergency contact."""
+    takes part (the Contact 2). A parent's section on a form that asks nobody else's name is the respondent's own, Contact 1, and so is
+    one beside whoever has the one Contact 2 there is: the one who takes part, or the emergency contact."""
     sections = [s for page in plan.get("pages") or [] for s in page.get("sections") or [] if s.get("component_type") not in ("Repeater", "Table")]
     of = lambda name: [s for s in sections if s.get("common_section") == name]  # noqa: E731
-    said = (plan.get("spec") or {}).get("participants") or []  # named by the spec's own line
     if of("contact") or of("second_person"):
         for section in sections:
-            if section.get("component") in said or section.get("common_section") in (None, "contact") and patterns.takes_part(section, perhaps=True) \
+            if section.get("common_section") in (None, "contact") and patterns.takes_part(section, perhaps=True) \
                     and any(s is not section for s in [*of("contact"), *of("second_person")]):
                 section.update(common_section="second_person", common_variant="participant")
     guardians = [s for s in of("second_person") if s.get("common_variant") == "guardian"]
-    if len(guardians) == 1 and not of("contact") and (participants(plan) or of("emergency_contact")):
+    others = [s for s in sections if s not in guardians and s.get("common_section") != "signature" and any(A_NAME.search(str(f.get("label") or "")) for f in s.get("fields") or [])]
+    drawn = any("Contact2_" in str(f.get("field") or "") for s in guardians for f in s.get("fields") or [])  # by an older version: its answers stay where they are
+    if len(guardians) == 1 and not of("contact") and not patterns.named_as(guardians[0]) and (participants(plan) or of("emergency_contact") or not others and not drawn):
         guardians[0]["common_section"] = "contact"
         guardians[0].pop("common_variant")
 
 
+A_NAME = re.compile(r"\b(?:first|last|full|given|family)\s+name\b|^\W*name\W*$", re.I)
 PICKED = "submission: the field the spec picked"  # a question's placement when the spec names its field itself
 
 

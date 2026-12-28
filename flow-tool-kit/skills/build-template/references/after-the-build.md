@@ -15,6 +15,7 @@ In this order, loading each skill with the Skill tool (`flow-tool-kit:build-form
 
 A section of questions only one form asks (`form-only`) belongs to that form, as JSON on the section. When an org has several templates, some of those sections may turn out to ask the same questions. Merging them into one shared component is **optional** and is the **consolidate-sections** skill's job, not this one's: not every consultant or organization will use it.
 
+- **In Claude Code only.** Chat cannot put a shared component on forms that are built, so a chat build does not offer it.
 - **After a build, when the org has two or more templates, offer it once,** in one line, and move on whatever the answer: *"Some sections may repeat across your templates. Would you like me to check, and merge any that do into one shared component? It is optional; nothing changes without your yes."* Never run it as a step of the build, and never offer it again in the same session after a no.
 - **On a yes,** run org-catalog again (so its catalog knows this build), then load `flow-tool-kit:consolidate-sections` with the Skill tool (in chat, read its SKILL.md) and pass this template's `plan.json` along. It works on the whole org, shows each group and every difference before anything changes, and records any merged section in this template's `plan.json` (`build --plan`) so the next rebuild keeps the shared component.
 

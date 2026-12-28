@@ -647,7 +647,7 @@ def main(argv=None) -> int:
     try:
         report = collect(org, args.object, args.template, since)
     except Waiting:
-        print(json.dumps({"taken_at": since.isoformat(timespec="seconds"), "reads": org.needs(), "next": "run each through the connector, save what came back under its key in "
+        print(json.dumps({"taken_at": since.isoformat(timespec="seconds"), "reads": org.needs(), "next": f"run each through the connector, {org.cb.HOW_READ}, save what came back under its key in "
                           "one JSON file, with taken_at as printed here (null and empty names may be left out), and run this again with --rows <that file>. Say nothing about what converts today until it prints the report"}, indent=1))
         return 0
     pathlib.Path(args.out).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")

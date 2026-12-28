@@ -24,9 +24,13 @@ from __future__ import annotations
 import copy
 import re
 
-from . import askedfor, dslimits, ladder, planrules
+from . import askedfor, dslimits, ladder, planrules  # the shared lib is on the path through them
+import buildlist  # noqa: E402  who the plan says fills the form in
+import plainyes  # noqa: E402  one rule for a yes
+import reusedcomponent  # noqa: E402  names in one phrase
 
 STAFF_ONLY = "the two-list picker"
+OFFERED = {"do": "change"}  # what an offer asks: another control for one question (plainyes)
 
 
 def _longer(plan: dict, page: dict, field: dict, one: str, other: str) -> int:
@@ -38,12 +42,8 @@ def _longer(plan: dict, page: dict, field: dict, one: str, other: str) -> int:
     return of(one) - of(other)
 
 
-def _public(plan: dict) -> bool:
-    return "public" in str((plan.get("intake") or {}).get("audience") or "").lower()
-
-
 def _past(plan: dict, f: dict) -> bool:
-    return f.get("control") in ("Picklist", "MultiPicklist") and not dslimits.fits(f["control"], f.get("variant") or "standard", len(ladder.options(f)), _public(plan))
+    return f.get("control") in ("Picklist", "MultiPicklist") and not dslimits.fits(f["control"], f.get("variant") or "standard", len(ladder.options(f)), buildlist.guests_may(plan))
 
 
 def _asked(plan: dict, f: dict) -> bool:
@@ -64,7 +64,6 @@ WITHIN = ("dropdown", "dropdowns", "drop down", "drop downs", "drop down list", 
 TURNED_DOWN = re.compile(r"\b(?:not|no|nor|never|neither|without|cannot|(?:do|does|did|is|are|was|ca|wo|should|would)nt|instead|rather than|avoid\w*|stop\w*|replac\w*|remov\w*|drop(?:s|ped|ping)?"
                          r"|(?:chang|switch)\w*\b.*\bfrom)\b|n't\b")
 YES = {"yes", "yep", "yeah", "ok", "okay", "sure", "please", "go"}
-PLAIN = YES | set("do that it thanks thank you ahead sounds good great perfect".split())
 
 
 def _fold(words) -> str:
@@ -125,12 +124,6 @@ def standing(before: dict, stood: set | None) -> dict:
     return {r["id"]: (r.get("kind") or r["control"], r["asked"]) for r in rows}
 
 
-def plain_yes(words) -> bool:
-    """A yes and nothing else."""
-    said = set(_fold(words).split())
-    return bool(said & YES) and said <= PLAIN
-
-
 def _given(words, f: dict, labels: list, offered: bool) -> bool:
     """Whether the words given with an edit are words on this very question: its whole label (not as a part of another question's longer one), its control and no other, and none that can turn
     it down. Where that control was `offered` in a reply they had, a yes with the label is enough."""
@@ -174,7 +167,7 @@ def _yes_to_one(words, f: dict, labels: list, drawn: dict | None) -> bool:
 
 def _said_yes(offers: dict, ident: str, words, f: dict, labels: list, drawn: dict | None) -> bool:
     """The one offer that stands is this question's, and the words are a yes to it."""
-    return len(offers) == 1 and offers.get(ident) == _is(f) and (plain_yes(words) or _yes_to_one(words, f, labels, drawn))
+    return len(offers) == 1 and offers.get(ident) == _is(f) and (plainyes.is_plain(words, OFFERED) or _yes_to_one(words, f, labels, drawn))
 
 
 def names_control(words, f: dict, labels: list) -> bool:
@@ -353,7 +346,7 @@ def _kind(control: str) -> str:
 def which(before: dict, words, stood: set | None) -> list[str]:
     """The questions a plain yes left open between them."""
     offers = standing(before, stood)
-    return list(offers) if plain_yes(words) and len(offers) > 1 else []
+    return list(offers) if plainyes.is_plain(words, OFFERED) and len(offers) > 1 else []
 
 
 def redone(before: dict, plan: dict) -> set[str]:
@@ -406,7 +399,7 @@ def said_first(plan: dict, ir: dict | None, first: bool, answered: set = frozens
         if change := f.get("asked_change"):
             rows.append({**row, "asked": wanted, "kind": change.get("control") or control, "has": variant})
         elif wanted and control in BACK and variant != wanted and not _past(plan, f) and (f.get("asked_said") or not radios or wanted != "radio"):
-            fits = dslimits.fits(control, wanted, row["choices"], _public(plan))
+            fits = dslimits.fits(control, wanted, row["choices"], buildlist.guests_may(plan))
             rows.append({**row, "asked": wanted, "has": variant, **({"fits": True} if fits else {}), "longer": _longer(plan, page, f, wanted, variant)})
         elif radios and row["choices"] > dslimits.HOUSE_RADIO:
             rows.append({**row, "source": "radio"})
@@ -457,7 +450,7 @@ def settle(plan: dict) -> list[str]:
 def _said(row: dict) -> tuple[str, str]:
     """(how it is drawn and what the design system would do, why)."""
     if row["control"] != "Picklist":
-        return STAFF_ONLY, "The design system uses check boxes on a public form, because the two-list picker is made for staff"
+        return STAFF_ONLY, "The design system uses check boxes unless only staff fill the form in, because the two-list picker is made for staff"
     drawn = _drawn(row["control"], row["variant"])
     why = f"{row['choices']} choices make the page {row['longer']} px longer" if row["longer"] > 0 else f"{row['choices']} choices are too many to take in at once"
     return drawn, f"The design system uses a dropdown above {row['most']} choices, because {why}"
@@ -465,13 +458,18 @@ def _said(row: dict) -> tuple[str, str]:
 
 def again(plan: dict, named: set) -> list[str]:
     """The lines of the questions whose control or choices this edit set past the limit, drawn or held back: said with that edit, however often they were said before."""
-    return lines({**{k: [r for r in plan.get(k) or [] if r["id"] in named] for k in ("past_limit", "at_first")}, "which": plan.get("which")})
+    if plan.get("which"):  # it names each of them
+        return lines({"which": plan["which"]})
+    return lines({**{k: [r for r in plan.get(k) or [] if r["id"] in named] for k in ("past_limit", "at_first")}})
 
 
 def lines(plan: dict) -> list[str]:
-    """For the reply: one line for each, with its way back; and each one it was given and does not draw yet."""
-    out = []
+    """For the reply: one line for each, with its way back; and each one it was given and does not draw yet. A question in both has one line, so "say the word" means one thing (issue 802)."""
+    out, held = [], {r["id"] for r in plan.get("at_first") or [] if r.get("asked") and r.get("kind")}
+    grew = {r["id"]: r["choices"] for r in plan.get("past_limit") or [] if r["id"] in held}
     for row in plan.get("past_limit") or []:
+        if row["id"] in grew:
+            continue
         drawn, why = _said(row)
         out.append(f"“{row['label']}” is drawn as {drawn}. {why}. Say the word and I will switch it back." if row["why"] != GREW else
                    f"“{row['label']}” is still drawn as {drawn}, now with {row['choices']} choices. {why}. Say the word and I will switch it.")
@@ -479,14 +477,15 @@ def lines(plan: dict) -> list[str]:
         if row.get("asked"):
             drawn, has = _drawn(row.get("kind") or row["control"], row["asked"]), _drawn(row["control"], row.get("has") or dslimits.instead(row["control"]))
             if row.get("kind"):
-                out.append(f"“{row['label']}” is as it was, with {has}: {_kind(row['kind'])}, as {drawn}, is not drawn. Say the word and I will change it.")
+                now = f"is still drawn as {has}, now with {grew[row['id']]} choices" if row["id"] in grew else f"is as it was, with {has}"
+                out.append(f"“{row['label']}” {now}: {_kind(row['kind'])}, as {drawn}, is not drawn. Say the word and I will change it.")
                 continue
             longer = f" ({drawn} would make the page {row['longer']:,} px longer)" if row["longer"] > 0 else ""
             if row.get("fits"):
                 out.append(f"“{row['label']}” has {has} now, and could have {drawn}: with {row['choices']} choices the design system takes {_them(drawn)} there. "
                            f"Say the word and I will change it.")
                 continue
-            uses = f"With {row['choices']} choices the design system uses {BACK[row['control']]}" if row["control"] == "Picklist" else f"On a public form the design system uses {BACK[row['control']]}"
+            uses = f"With {row['choices']} choices the design system uses {BACK[row['control']]}" if row["control"] == "Picklist" else f"Unless only staff fill it in, the design system uses {BACK[row['control']]}"
             out.append(f"“{row['label']}” is drawn as {has}, not as {drawn}. {uses}{longer}. Say the word and I will make {'them' if drawn.endswith('buttons') else 'it'} {drawn}.")
     if plan.get("which"):
         some = [f"“{r['label']}” as {_drawn(r.get('kind') or r['control'], r['asked'])}" for r in plan["which"]]
@@ -494,12 +493,14 @@ def lines(plan: dict) -> list[str]:
     return out
 
 
-def swaps(plan: dict) -> str:
-    """For the first reply, in either look: the source's own radio buttons that are a dropdown here."""
+def swaps(plan: dict) -> tuple[str, str]:
+    """(the source's own radio buttons that are a dropdown here, in either look, the same in the reply's few words)."""
+    names = [f"“{row['label']}”" for row in plan.get("at_first") or [] if row.get("source")]
     rows = [f"{row['label']} ({row['choices']} choices)" for row in plan.get("at_first") or [] if row.get("source")]
     named = f"{', '.join(rows[:-1])} and {rows[-1]}" if len(rows) > 1 else "".join(rows)
     return (f"Your original shows every choice at once on {named}. This form has a dropdown there, which is what the design system uses for a longer list. "
-            f"Say which you want as radio buttons and I will change {'it' if len(rows) == 1 else 'them'}.") if rows else ""
+            f"Say which you want as radio buttons and I will change {'it' if len(rows) == 1 else 'them'}.",
+            f"{reusedcomponent.some(names)} {'is a dropdown' if len(names) == 1 else 'are dropdowns'} here, where your original shows every choice at once.") if rows else ("", "")
 
 
 def note(plan: dict, field: dict) -> str | None:

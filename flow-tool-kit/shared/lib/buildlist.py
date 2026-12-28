@@ -1,17 +1,8 @@
-"""What the build creates in the org beside the form itself, in the builder's own words: one list for the reply after a first
-canvas (form-design's closing.creates) and for the build (issue 717).
+"""What the design and the build both say of a form's name, its header and the org it goes into: one copy, so the canvas and the build cannot drift apart (issues 717, 748 and 776).
 
-The reply counted every question marked new and named no field, so it could say more than the build makes. The choice of
-fields, their API names, types and objects, the permission set's name and who gets it are build-template's newfields.py, read
-from there and never copied here:
-
-    creates(plan, skill_dir, chat)   {"own", "who", "fields": newfields.summary's rows, "permission_set": its name, "given_to": who gets it}, or
-                                     None when that list cannot be made (the skill is not here, or a field it would refuse)
-    said(made)                       the same as one sentence part and its lines
-    access(made)                     who needs which permission set, and that the build gives none on a field that was there before
+    builder(skill_dir, module)       build-template's own module, read from there and never copied
     kind_named(org)                  "sandbox" or "production" when the words that name an org say which, else ""
     wrong_org(plan, organization)    why the build stops: the org read is production and a sandbox was named (intake.org_kind), "" when it goes on
-    where(plan)                      which org it goes into: production, or the sandbox the first read met; "" for one that is not known (intake.build_in)
 
 Python 3 standard library only.
 """
@@ -23,15 +14,9 @@ import sys
 
 import siblings
 
-CHAT = "the account this chat is connected with"  # wholebuild.py's default: who a chat's permission set is given to
-# The list's own words for what the build would ask about again. One copy: the build's comparison (build-template's approvedlist.py)
-# looks for these same constants, so the two cannot drift apart
-ONE_SET = "one permission set"
-GIVEN_TO = f"given to {CHAT}"
-PRODUCTION = "this is production, not a sandbox"
-SAME_NAME = "Your org already has a form named {form}, and a yes makes another one with that name."  # said before the question, read by the build (issue 734)
+SAME_NAME = "Your org already has a form named {form}, and this one would be another with that name."
 # settled at the draw (issue 748); the name of the record and the title a visitor reads are two things (issue 776)
-NAME_TAKEN = "The name {form} is taken in your org, so the form will be saved as {name}; {shows}. A yes takes that name, and a yes that gives another name takes yours."
+NAME_TAKEN = "The name {form} is taken in your org, so the form will be saved as {name}; {shows}. To give it another name, say it with \"build it\"."
 # What the built banner shows then, which is all that line may promise (issue 776)
 SHOWS_OWN = "visitors still see {title}, in a header that shows it. If your org can't make that header, the banner shows {name} instead, and the build's reply says so"
 # A guest sees a header of the org's own only through a sharing rule no chat can make, and without it the whole form is blank: so a form guests may open keeps the packaged one
@@ -41,11 +26,9 @@ SHOWS_PUBLIC = ("visitors read {name} in its banner, because a form that people 
 # Nobody said who fills it in, so nothing says that guests can open it (issue 821)
 SHOWS_UNSAID = ("visitors read {name} in its banner, which is Flow Tool Kit's own. If only people who are signed in fill it in, say so, and the build makes a header that shows {title}. For any other form that header is a "
                 f"later step, in Claude Code or by an admin, and it needs {GUEST_RULE}")
-STARTS_AS = "public guests"  # what form-design's draw writes before anybody said who fills the form in: a safe start, and nobody's word
 SHOWS_NAMED = "its banner is the header your org has, {header}, which shows {name} wherever it takes the form's name"
 SHOWS_SAME = "visitors read that name too, as this design's title has it"
-MOST = 4  # fields of the org's own named in the first reply; the build's question names every one
-LISTED = "the For you to decide board lists"  # how a line of the reply says where its list is (issue 785)
+NOT_LOOKED = "I have not checked this form against your org yet. The build does that first."
 
 
 def taken(plan: dict) -> str:
@@ -92,11 +75,49 @@ def signed_in_only(plan: dict) -> bool:
     return bool(groups) and all(map(inside, groups))
 
 
-def public_said(plan: dict) -> bool:
-    """Whether somebody said that people who are not signed in fill this in."""
+# "Anyone" alone is no guest ("anyone who rents a plot"): only anyone with the link, on the web or without signing in is (issue 679)
+_NOT_SIGNED_IN = re.compile(r"\banyone\b[^.;]*?\b(?:with (?:the|a) link|online|on the (?:web|internet)|website|without (?:an? )?(?:account|login|signing|logging)|"
+                            r"(?:not|never) (?:signed|logged|signing|logging))\b|^\W*anyone\W*$|\b(?:not|never|without) (?:signed|logged|signing|logging)[ -]in\b")
+_KINDS = (("guest", ("guest", "public", "anonym", "visitor")), ("portal", ("portal", "community", "member", "signed-in", "signed in", "logged in")), ("staff", ("internal", "staff", "employee", "admin")))
+_THEY = r"(?:our |the |your |all |any )*"
+_DO = r"(?:fill|complet|sign up|appl(?:y|ies)|register|enrol|submit|request|renew)"
+_SAID = (("guest", re.compile(r"(?:\b(?:not|never|without|no need to|nobody|no one)|n.t)\s+(?:\w+\s+){0,4}?(?:sign|log)(?:ed|ging|ing)?[ -]?in\b|\b(?:general )?public\b(?=[^.;]*\b" + _DO + r")|\b(?:for|from|by|open to) the (?:general )?public\b|\bpublic (?:\w+ ){0,2}form\b"
+                              r"|\banyone\b[^.;]{0,40}\b(?:with the link|online|on the (?:web|internet))\b|\bwebsite visitors\b", re.I)),
+         ("signed", re.compile(r"\b(?:signed|logged)[ -]?in\b|\b(?:signs?|logs?) in (?:to|first|before)\b|\bportal\b", re.I)),
+         ("members", re.compile(r"\b(?:for|by|from) " + _THEY + r"(?:(?!family|household|staff|board|team|crew|committee)\w+ )?members\b(?! of)|(?<!family )(?<!household )(?<!staff )(?<!board )(?<!team )\bmembers (?:can |will |to |must )?(?:use\b|" + _DO + ")", re.I)),
+         ("staff", re.compile(r"\b(?:for|(?:fill\w*|complet\w+)(?: in| out)? by) " + _THEY + r"(?:\w+ )?(?:staff|employees|case ?workers)\b(?! (?:members? )?(?:to )?(?:review|approv|follow|check|see))|\b(?:staff|employees|case ?workers) (?:members? )?(?:can |will |to |must )?" + _DO
+                              + r"|\binternal (?:\w+ )?form\b", re.I)))
+
+
+def audience_in(words) -> str:
+    """Who fills the form in, from the person's own words, as the plan keeps it (intake.audience); "" when they did not say. Nothing else may write one: a form for signed-in families was drawn, and its
+    email asked about, as one that people who are not signed in fill in, because every design started as "public guests" (issue 828)."""
+    words = " ".join(str(words or "").split())
+    found = [name for name, said in _SAID if said.search(words)]
+    if "guest" in found and "signed" in found and not re.search(r"\bpublic\b", words, re.I):
+        found.remove("signed")  # "without signing in" is no sign-in
+    names = {"guest": "the public", "signed": "signed-in people", "members": "members", "staff": "staff"}
+    return " and ".join(names[x] for x in found if not (x == "members" and "signed" in found))
+
+
+def who(plan: dict) -> tuple:
+    """Of "guest", "portal" and "staff", who the plan says fills this form in, () when nobody said: the one reading of it, and () is never taken for the public."""
     intake = plan.get("intake") or {}
     text = str(intake.get("audience") or "").lower()
-    return not (intake.get("starter") and text == STARTS_AS) and not signed_in_only(plan) and bool(re.search(r"\b(?:guests?|public|anonym\w*|visitors?|anyone)\b|\bnot (?:signed|logged) in\b", text))
+    if intake.get("starter") and text == "public guests":  # what a version before 2.2.117 wrote on every new design: nobody's word (issue 817)
+        return ()
+    text = re.sub(r"\b(?:no|not|never|without)\b[^,.;]*", "", _NOT_SIGNED_IN.sub(" guests ", text))  # "internal staff, not the public" names staff only
+    return tuple(name for name, keys in _KINDS if any(k in text for k in keys))
+
+
+def public_said(plan: dict) -> bool:
+    """Whether somebody said that people who are not signed in fill this in."""
+    return "guest" in who(plan) and not signed_in_only(plan)
+
+
+def guests_may(plan: dict) -> bool:
+    """Whether people who are not signed in may be among them: said so, or nobody said who it is, so what only suits a form for staff is not used on it."""
+    return "guest" in who(plan) or not who(plan)
 
 
 def own_header(plan: dict) -> str:
@@ -127,20 +148,6 @@ def builder(skill_dir, module: str = "newfields"):
         sys.path[:] = [*before, *([] if folder in before else [folder])]
 
 
-def creates(plan: dict, skill_dir, chat: bool = True) -> dict | None:
-    fields = builder(skill_dir)
-    if fields is None:
-        return None
-    try:
-        rows = fields.summary(plan)
-    except (KeyError, ValueError):  # a question the build refuses to make one field of: it says so itself
-        return None
-    new = {f"{r['object']}.{r['api_name']}" for r in rows}  # two objects can have a field of one name
-    own = [label for name, label in fields.asked_fields(plan, None).items() if name not in new]
-    read = (plan.get("intake") or {}).get("org_read") or {}
-    return {"own": own, "read": bool(read.get("name") and not read.get("other") and (read.get("guests") or read.get("opens"))), "who": fields.who_fills_it_in(plan), "fields": rows, "permission_set": fields.permission_set_name(plan) if rows else "", "given_to": (read.get("me") or CHAT if chat else fields.ASSIGNED_TO) if rows else ""}
-
-
 # Words only a sandbox's name holds. "dev" is not one: a Developer Edition org is no sandbox
 _SANDBOX = re.compile(r"\b(sandbox|sbx|uat|qa|sit|staging|preprod|scratch)\b|\b(test|testing|training)\W*$", re.I)
 _PRODUCTION = re.compile(r"\b(production|prod)\b", re.I)
@@ -163,35 +170,3 @@ def wrong_org(plan: dict, organization: dict) -> str:
     return (f"Nothing was written. This form was asked for in a sandbox, and the org this chat is connected with, {organization.get('Name') or 'which has no name'}, "
             "is production. Say so and stop: the sandbox's connector is turned on and this runs again. Only when the person says in their own words that "
             "it goes to production is intake.org_kind in the plan changed to \"production\".")
-
-
-def where(plan: dict) -> str:
-    org = (plan.get("intake") or {}).get("build_in") or {}
-    if org.get("production") and org.get("name"):
-        return f" It is built in {org['name']}, and {PRODUCTION}."
-    read = (plan.get("intake") or {}).get("org_read") or {}  # the org's own answer: said whatever the reply asks, so no yes has to name it (issue 734)
-    return f" It is built in {read['name']}, a sandbox or scratch org." if read.get("name") and read.get("sandbox") and not read.get("other") else ""
-
-
-def access(made: dict) -> str:
-    """Who has to be given what, said before the first yes: it was read and said only after it, and the yes was asked for again (issue 726).
-    No org is read for the first canvas, so the sets of the org's own are named by the build, in its question."""
-    own, who = made["own"], made["who"]
-    if made.get("read"):  # which sets open each one was read with the design, and is a line of the reply's own (orgdesign.said, issue 734)
-        return " The build gives no access to a field that was there before." if own else ""
-    ours = "the permission set Form (Flow User), which opens most of Flow Tool Kit's own questions"
-    shown = ", ".join(x.rstrip(" :*") for x in own[:MOST]) + (f" and {len(own) - MOST} more" if len(own) > MOST else "")
-    theirs = (f", and a permission set of yours that opens {'the field' if len(own) == 1 else f'the {len(own)} fields'} your org already had ({shown})") if own else ""
-    return (f" Before you share the form, give {who} {ours}{theirs}, in Setup. "
-            f"The build gives no access to a field that was there before; it reads which sets open each one and names them, and does not ask you again for that.")
-
-
-def said(made: dict) -> str:
-    """", 2 new fields and one permission set, X_Form_Fields, ...: <each field>": what follows the form's own pages and sections."""
-    rows = made["fields"]
-    if not rows:
-        return ", and no new field."
-    one = len(rows) == 1
-    return (f", {len(rows)} new field{'' if one else 's'}, and {ONE_SET}, {made['permission_set']}, with Read and Edit on "
-            f"{'it' if one else 'them'}, given to {made['given_to']}. The new field{' is' if one else 's are'} "
-            + "; ".join(f"{r['label'].rstrip(' :*')} ({r['api_name']}, {r['type']}, on {r['object']})" for r in rows) + ".")

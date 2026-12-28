@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import newfields
+import onequestion
 from orgfacts import VIEW_SETUP
 from sforg import BuildError, quoted
+
+ACCESS = "access to this form's own fields"
 
 
 def open_to(plan: dict, namespace: str | None, reader) -> dict | None:
@@ -45,11 +48,8 @@ def access_lines(plan: dict, namespace: str | None, opened: dict | None) -> list
     own = newfields.asked_fields(plan, namespace)
     if not own or newfields.new_fields(plan):
         return []
-    one = len(own) == 1
-    return [f"This form asks {'a field' if one else f'{len(own)} fields'} your org already had: "
-            + "; ".join(f"{label} ({name.split('.', 1)[1]}, on {name.split('.', 1)[0]})" for name, label in sorted(own.items()))
-            + f". Whoever fills in the form needs a permission set with Read and Edit on {'it' if one else 'them'}. {who_opens(opened)}"
-            f"This build opens {'it' if one else 'none of them'}{' for nobody' if one else ''}: a field your org already had is never opened from here, so that is done in Setup."]
+    it = "it" if len(own) == 1 else "them"
+    return [f"People may not see {_names(sorted(own.values()))} until you give them access: your org already had {it}, and this build opens {it} for nobody. {who_opens(opened)}".strip()]
 
 
 def who_opens(opened: dict | None) -> str:
@@ -73,20 +73,25 @@ def access_follow_up(plan: dict, namespace: str | None, opened: dict | None) -> 
     if not own:
         return None
     many, said = f"{len(own)} field{'s' if len(own) != 1 else ''} of your org's own {'are' if len(own) != 1 else 'is'} on this form. ", who_opens(opened)
-    return {"follow_up": "access to this form's own fields", "names": sorted(set(own.values())), "skill": "build-template (scripts/newfields.py --chat assign)",
+    return {"follow_up": ACCESS, "names": sorted(set(own.values())), "skill": "build-template (scripts/newfields.py --chat assign)",
             "what": f"{many}{said}Who has none of those does not see these questions; which profiles open them was not checked. Before anyone else opens the form, see who needs "
                     "it: newfields.py --chat assign asks about giving the form's own set, and a set that opens more is given in Setup."}
 
 
-def for_the_builder(plan: dict, namespace: str | None, opened: dict | None, make: dict | None) -> dict:
-    """What the file keeps for the reply after the build: the questions the person who built the form may not see on it, and the sets that open them (issue 821)."""
+def for_the_builder(plan: dict, namespace: str | None, opened: dict | None, make: dict | None, library: bool = False) -> dict:
+    """What the file keeps for the reply after the build: the questions the person who built the form may not see on it, and the sets that open them (issue 821). A set made for the form before is
+    theirs only when the org says they have it; a library does not say who has one, so its questions are said as those the org had (issue 823)."""
     covers = (make or {}).get("covers") or {}
-    new = [r["label"] for r in make["rows"]] if make else []
+    held, new = covers.get("set") or {}, [r["label"] for r in make["rows"]] if make else []
     own = newfields.had_before(plan, namespace) if newfields.new_fields(plan) else newfields.asked_fields(plan, namespace)
     if not new and not own:
         return {}
-    sets = sorted((opened or {}).get("sets") or [], key=lambda x: (-x[2], x[0], x[1]))
-    return {"unseen": {"new": new, "own": sorted(set(own.values())), "fields": len(own), "set": (covers.get("set") or {}).get("label"), "people": covers.get("people"), "best": list(sets[0][::2]) if sets else None}}
+    sets, fields = sorted((opened or {}).get("sets") or [], key=lambda x: (-x[2], x[0], x[1])), len(own)
+    best, people = list(sets[0][::2]) if sets else None, [x[0] for x in held.get("held") or []] if "id" in held else covers.get("people")
+    labels = sorted(set(own.values()))
+    if "id" in held and library:
+        best, people, labels, fields, new = [held["label"], len(new)], None, [*new, *(x for x in labels if x not in new)], fields + len(new), []
+    return {"unseen": {"new": new, "own": labels, "fields": fields, "set": None if library and "id" in held else held.get("label"), "people": people, "best": best}}
 
 
 def first(state: dict) -> str | None:
@@ -111,6 +116,21 @@ def first(state: dict) -> str | None:
     if held["set"]:
         return f"{starts} If so, add Read and Edit on {it} in Setup to one permission set: {held['set']}, which you have."
     return f"{starts} If so, add Read and Edit on {it} in Setup to a permission set you have: I found none that opens {it}."
+
+
+def short(state: dict) -> str | None:
+    """The same in one line and one step, for the reply after the build (builtreply). `first` has every question and every word of it."""
+    whole, held = first(state), state.get("unseen")
+    if not whole:
+        return None
+    new, own = whole.startswith("You will not see"), held["own"]
+    names = lambda labels: onequestion.listed([onequestion.brief(x) for x in labels], 2)  # noqa: E731
+    it = "it" if held["fields"] + (len(held["new"]) if new else 0) == 1 else "them"
+    if new:
+        return f"You do not see {names([*held['new'], *own])} on the form yet. In Setup, give yourself the permission set {held['set']}." + (f" It opens {'the new one' if len(held['new']) == 1 else 'the new ones'}; say \"details\" for the rest." if own else "")
+    if held["best"]:
+        return f"You may not see {names(own)} on the form. If so, give yourself the permission set {held['best'][0]} in Setup" + ("." if held["best"][1] >= held["fields"] else f". It opens {held['best'][1]} of {held['fields']}; say \"details\" for the rest.")
+    return f"You may not see {names(own)} on the form. If so, add {it} in Setup to {'the permission set ' + held['set'] + ', which you have' if held['set'] else 'a permission set you have'}; say \"details\" for how."
 
 
 def _names(labels: list) -> str:

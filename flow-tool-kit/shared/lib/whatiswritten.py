@@ -7,22 +7,18 @@ a yes to the first one wrote the second. So a yes answers one question, and the 
     digest(state)          the same, short
     stamp(state, told)     puts the id on the question that is open in this file, made of the digest, its words and its turn. told: the answers this chat was given to earlier questions
     put_right(value, was)  the same words with the id that stands now, for what a step had said with the one before it
-    of_canvas(plan)        the id of a canvas's own "Shall I build it?", made of the design as it was drawn
-    canvas_asks(at, ids)   the draw printed those questions just now. canvas_asked(at, id): when it last did, None when that is not known
+    Asked                  beside the chat's session: what else they said to the question that is open, and what the draft before it wrote
 
-Which question the person was asked last is kept beside the chat's session, by the file that holds the answers (Asked). It imports nothing of any skill. Python 3 standard library only.
+It imports nothing of any skill. Python 3 standard library only.
 """
 from __future__ import annotations
 
-import datetime
 import hashlib
 import json
 import pathlib
 import re
 
 SENT = ("step", "kind", "object", "method", "path", "body", "params")  # of a request: what reaches the org
-CHANGED = "If you saw an earlier draft of this, it has changed: look at the "  # no script knows whether a question was sent: true on a first one too (issue 803)
-LINES = {True: f"{CHANGED}preview before you answer.", False: f"{CHANGED}canvas before you answer."}  # of an email, and of anything else
 OWN_MARK = re.compile(r"(Made from chat), [0-9a-f]{8}\.")  # on a permission set (chatbuild): which run wrote it down, another one each time the same design is made ready
 NOT_DESIGN = ("build", "canvas_url", "ledger")  # of a plan: what the scripts note in it, which changes nothing on the form
 
@@ -40,8 +36,7 @@ def writes(state: dict) -> dict:
     left = [r for r in state.get("requests") or [] if r.get("kind") != "read" and r.get("step") not in done]
     return {"org": [check.get("org_id"), state.get("org")], "user": [state.get("asked_as") or state.get("signed_in"), (state.get("from_library") or {}).get("me")],
             "requests": [{k: r[k] for k in SENT if k in r} for r in left], "covers": (state.get("whole") or {}).get("covers"),
-            "design": of_design(state["as_planned"]) if state.get("as_planned") else None,
-            **({"full": state["full"]} if state.get("full") else {})}  # the list with every name and value, where the question shows a short one (issue 821)
+            "design": of_design(state["as_planned"]) if state.get("as_planned") else None}
 
 
 def digest(state: dict) -> str:
@@ -77,41 +72,8 @@ def put_right(value, was: str, now: str):
     return value.replace(was, now) if isinstance(value, str) else value
 
 
-def without_line(text) -> str:
-    """The question's own words, without the line that says the draft is another one."""
-    return "\n".join(x for x in str(text or "").split("\n") if x not in LINES.values())
-
-
-def with_line(text, email: bool) -> str:
-    """The same words, with that line right above the one that asks."""
-    *above, last = without_line(text).split("\n")
-    return "\n".join([*above, LINES[email], last])
-
-
-def of_canvas(plan: dict | None) -> str | None:
-    return "c" + of_design(plan)[:6] if plan else None
-
-
-ASKED_FILE = "canvas-asked.json"
-
-
-def canvas_asks(folder, ids: list) -> None:
-    """Kept beside the plan, by the draw that prints the question: a refusal closes what was asked before it, and never this one (issue 821)."""
-    at = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    (pathlib.Path(folder) / ASKED_FILE).write_text(json.dumps({x: at for x in ids if x}), encoding="utf-8")
-
-
-def canvas_asked(folder, question: str | None) -> datetime.datetime | None:
-    try:
-        at = datetime.datetime.fromisoformat(json.loads((pathlib.Path(folder) / ASKED_FILE).read_text(encoding="utf-8"))[question])
-        return at if at.tzinfo else None
-    except (OSError, ValueError, TypeError, KeyError):
-        return None
-
-
 class Asked:
-    """Which question the person was last asked, for each kind of change in an org: its digest, the replies that came before it was, and the ones the one line was about. A redraw is no asking: their
-    reply may be older than it, so the next reply that is no plain yes gets the new question whole (`same` is False), and never the one line."""
+    """For each kind of change in an org: the replies after which the question that is open was asked again, and what the last draft in the same words wrote."""
 
     def __init__(self, file):
         self.file = pathlib.Path(file)
@@ -123,55 +85,51 @@ class Asked:
         except (OSError, ValueError):
             return {}
 
-    def _put(self, state: dict, row: dict | None, key: str | None = None) -> None:
-        held = {k: v for k, v in self._all().items() if k != (key or self.of_what(state))}
+    def _put(self, key: str, row: dict | None) -> None:
+        held = {k: v for k, v in self._all().items() if k != key}
         try:
             self.file.parent.mkdir(exist_ok=True)
-            self.file.write_text(json.dumps({**held, **({key or self.of_what(state): row} if row else {})}), encoding="utf-8")
+            self.file.write_text(json.dumps({**held, **({key: row} if row else {})}), encoding="utf-8")
         except OSError:
-            pass  # not known: the question is asked whole
+            pass  # not known
 
     @staticmethod
     def of_what(state: dict) -> str:
         return f"{(state.get('namespace_check') or {}).get('org_id')} {state.get('change') or 'form'}"
 
-    def drawn(self, state: dict) -> None:
-        """A question is written: the first of its kind is the one they are asked."""
-        if is_open(state) and not self._all().get(self.of_what(state)):
-            self.put(state)
-
-    def put(self, state: dict, *before: str) -> None:
-        """This question, whole, is what they are asked now. before: the replies that came before it."""
-        row = self._all().get(self.of_what(state)) or {}
-        self._put(state, {"of": digest(state), "before": [*(row.get("before") or []), *before], "beside": []})
-
-    def same(self, state: dict, words: str) -> bool:
-        """Whether this file writes what they were last asked about, and this reply is to that."""
-        row = self._all().get(self.of_what(state)) or {}
-        return row.get("of") == digest(state) and words not in (row.get("before") or [])
-
     def beside(self, state: dict, *words: str) -> list[str]:
-        """The replies the one line was about, for this very question: nothing of them is written by a yes to it."""
-        row = self._all().get(self.of_what(state)) or {}
-        if row.get("of") != digest(state):
+        """The replies this very question was asked again after: nothing of them is written by a yes to it. The first reply after a redraw may be the one it was drawn for, so it is none of them."""
+        key, of = self.of_what(state), digest(state)
+        row = self._all().get(key) or {}
+        if words and row.get("of") not in (None, of):
+            self._put(key, {"of": of, "beside": [], "before": [*(row.get("before") or []), *(row.get("beside") or []), *words]})
             return []
+        said = row.get("beside") or [] if row.get("of") == of else []
         if words:
-            row["beside"] = [*(row.get("beside") or []), *words]
-            self._put(state, row)
-        return list(row.get("beside") or [])
-
-    def changed(self, state: dict, words: str) -> bool:
-        """Whether the question before this one had the same words and wrote something else, which nobody can see from the question. words: this one's own, without that line. The same draft once more
-        says what it said the first time."""
-        key, of = f"last {self.of_what(state)}", digest(state)
-        mark, row = _short(words), self._all().get(key) or {}
-        said = row.get("changed", False) if row.get("of") == of and row.get("words") == mark else bool(row) and row.get("of") != of and row.get("words") == mark
-        if row != (now := {"of": of, "words": mark, "changed": said}):
-            self._put(state, now, key)
+            said = [*said, *(x for x in words if x not in (row.get("before") or []))]
+            self._put(key, {**row, "of": of, "beside": said})
         return said
+
+    def changed(self, state: dict, words: str, parts: dict) -> str:
+        """The line above this question when the draft before it had the same words and wrote something else, which nobody could see: it names what. "" for every other one, and the same draft once more
+        says what it said the first time. words: this one's own. parts: {what a person calls each thing it writes: its value, short}."""
+        key, of = f"last {self.of_what(state)} {_short(words)}", digest(state)  # by its words: a step's file is sealed before its question is whole too
+        if self.of_what(state) not in self._all():
+            self._put(self.of_what(state), {"of": of})  # the first of its kind is the one they are asked
+        row = self._all().get(key) or {}
+        if row.get("of") == of:
+            return str(row.get("says") or "")
+        times, says = 1, ""
+        if row:
+            then, times = row.get("parts") or {}, int(row.get("times") or 1) + 1
+            names = [k for k in {**parts, **then} if parts.get(k) != then.get(k)]  # none: the design has another note, and what is written is the same
+            names = [*names[:5], f"{len(names) - 5} more"] if len(names) > 6 else names
+            says = f"Changed from an earlier draft of this{f' ({times} drafts)' if times > 2 else ''}: {', '.join(names)}.\n" if names else ""
+        self._put(key, {"of": of, "parts": parts, "times": times, "says": says})
+        return says
 
     def over(self, state: dict, done: bool = True) -> None:
         """It had its yes or its no. done: a yes, or a question nobody is asked: what is asked next is no draft of it."""
-        self._put(state, None)
-        if done:
-            self._put(state, None, f"last {self.of_what(state)}")
+        what = self.of_what(state)
+        for key in [k for k in self._all() if k == what or done and k.startswith(f"last {what} ")]:
+            self._put(key, None)

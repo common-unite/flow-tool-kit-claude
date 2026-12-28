@@ -11,27 +11,27 @@ First read what the brief already says (never written into the reply): purpose, 
 3. **One sitting or several**: A. One sitting B. Several, with Save Progress (decides Save Progress and stages for long forms).
 4. **Who signs**: A. The respondent B. The respondent, and a parent or guardian when under 18 C. An authorized officer. Skip it when the brief says. B plans the guardian on the same page as Contact 2, with their own signature and consent fields, shown by Age (Calculated) less than 18 ([guardian-release.md](../../../shared/examples/brief-patterns/guardian-release.md)); never an emailed link or a second form unless the person asks for one.
 
-   **A guardian, or any age rule ("65 and over"):** read A parent, guardian or co-signer, and Ages, in [form-always-rules.md](../../../shared/standards/form-always-rules.md) first. Write the age on the birthdate, `"show_when": "Date of Birth::under 18"` in the capture or `show when Date of Birth = under 18` in the spec: the script writes the age rule and the birthdate's recalculation setting, so add no edit for either.
+   **A guardian, or any age rule ("65 and over"):** read A parent, guardian or co-signer, and Ages, in [form-always-rules.md](../../../shared/standards/form-always-rules.md) first. Write the age on the birthdate, `"show_when": "Date of birth::under 18"` in the capture or `show when Date of birth = under 18` in the spec: the script writes the age rule and the birthdate's recalculation setting, so add no edit for either.
 5. **Which records it creates**: Contact, Account, Funding Request, Individual Application, your own object. Default from the platform and the blocks.
 
 ## 2. Pick the form type and the blocks
 
 The form type (survey, one page, two, three or more, a long application) is worked out by the draw, which sets its header, buttons, indicator and page headings. What the read and the plan check do not tell you is said here: a signature or a certification statement only when the description asks for it ("they sign at the end" asks the signature, not a certification statement).
 
-**No rule page is read for an ordinary brief,** as the read prints: the draw checks the rules. What it cannot check is on first-canvas.md, the brief: a date, amount or name that looks wrong is kept as written and said in the reply's assumptions; County only when they ask for it; offer only what these pages say Flow Tool Kit does. An application that asks neither a signature nor a statement gets the run's own question, "Do you want to add a certification statement and signature?", never a section of yours (Q59).
+**No rule page is read for an ordinary brief,** as the read prints: the draw checks the rules. What it cannot check is on first-canvas.md, the brief: a date, amount or name that looks wrong is kept as written and said in one line of the reply; County only when they ask for it; offer only what these pages say Flow Tool Kit does. An application that asks neither a signature nor a statement gets the run's own question, "Do you want to add a certification statement and signature?", never a section of yours (Q59).
 
 **Start from the common sections.** Give the description, as the person wrote it, to the matcher: `python3 ../../shared/lib/patterns.py --brief "<the description>"` (in chat, the same file, or read the design system's `patterns/common-sections.json` and `common-forms.json` by hand). It returns:
 
 - `asked`: the common sections the description names, in its order, each with the parts it asks. The draft has these sections with these parts, and only these with what else the description asks, each shaped by its common section: a signature is Printed Name, Date and the pad, in that order; an emergency contact is Contact 2; references are one Repeater.
-  - `added`: parts its common section does not have, such as a parent's relationship to the child, or a camper's age when only the age is asked, never their birthdate. Write each in that page's own `fields`, beside `common`.
+  - `added`: parts its common section does not have, such as a parent's relationship to the child, or a camper's age when only the age is asked, never their birthdate. The printed capture has each in that page's own `fields`, beside `common`.
   - A description that asks for contact details (or contact information) asks the Address too, right after the person's own section.
   - A second address used only when different is two address entries; the second's first part is the one plain question between them, captured as written ([form-house-rules.md](../../../shared/standards/form-house-rules.md), Addresses).
   - Who a parent fills the form in for (a camper, a child: `second_person participant`) is Contact 2 and the parent is Contact 1. An emergency contact beside them stays as answers on the submission, unless the person said it becomes a Contact record.
   - A section's `more_parts` ("which days they can come" asks Days, never Times of day) are not drawn.
-- `suggested` and `more_parts`: the nearest common form's other sections, and the parts the description did not ask. Never said by you: the draw prints them in its closing lines, from the description kept in `capture.json` (step 4), as the one ask or a statement, never into the draft: each is added only on a yes. The catalog is a reference, never a form to copy.
+- `suggested` and `more_parts`: the nearest common form's other sections, and the parts the description did not ask. Never said by you: the draw prints them in its reply, from the description kept in `capture.json` (step 4), as the one ask or a statement, never into the draft: each is added only on a yes. The catalog is a reference, never a form to copy.
 - `contact_records`, when an emergency contact or references are asked: written to the plan by the starter (pass the description as `--words`); only the build asks, and only when nobody said.
 
-**The suggested sections are on the board.** The draw writes each as a plan suggestion (`{"kind": "section", ...}`, proposed), a card on the For you to decide board with a one-line why; no page draws it. Its closing ask points at the board, still the reply's one ask.
+**The suggested sections are on the board.** The draw writes each as a plan suggestion (`{"kind": "section", ...}`, proposed), a card on the For you to decide board with a one-line why; no page draws it. The reply's one ask names them.
 
 Each the answer names is approved and added to `pages` in its common section's shape (`--edits` with `--their-words`). The rest stay proposed, a build yes included: write nothing for them, the build leaves them out and its question names them.
 
@@ -57,7 +57,7 @@ A form a parent or guardian also signs copies [guardian-release.md](../../../sha
 
 ## 5. Show the draft, then hand to form-design
 
-Nothing comes before the run's first line: no draft summary and no narration before the drawing ([../../shared/standards/asking.md](../../../shared/standards/asking.md), The reply says the run's lines). Go straight on to the drawing in the same reply; the pages, blocks, form type and targets, with the defaults taken, are said after that line, among the assumptions, for correction. Ask nothing here: the closing lines are the run's (first-canvas.md, The reply), said as printed, never "Tell me which org".
+Nothing comes before the run's first line: no draft summary and no narration before the drawing ([../../shared/standards/asking.md](../../../shared/standards/asking.md), The reply says the run's lines). Go straight on to the drawing in the same reply. The pages and blocks are on the canvas and every default taken is on its board, so list none of them. Ask nothing here: the whole reply is the run's (first-canvas.md, The reply), said as printed, never "Tell me which org".
 
 In chat, the fast path in [first-canvas.md](first-canvas.md) draws it, and form-design's SKILL.md is read after it. In Claude Code, load `flow-tool-kit:form-design` with the Skill tool and run it with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft).
 

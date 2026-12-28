@@ -218,6 +218,11 @@ def faint(plan: dict) -> str:
         f" White text on that color, as on its buttons, is hard to read ({measured:.1f}:1; the guideline is {contrast.BODY_TEXT}:1), and a brand color of your own changes it.")
 
 
+def hard_to_read(plan: dict) -> str | None:
+    """The same in a reply's few words, for a form that wears that color."""
+    return "White words on this form's color, as on its buttons, are hard to read: a darker brand color fixes it." if faint(plan) and faint(plan) in look(plan) else None
+
+
 def case(plan: dict) -> str:
     """kit: the plan carries one. original: the person said it looks like its source form. colors: the plan gives its own.
     own: none of them, so the look of the Form Theme it wears (`worn_brand`)."""
@@ -240,6 +245,14 @@ def inherits(plan: dict) -> dict:
     if case(plan) != "own" or not isinstance(given, dict):
         return {}
     return {k: v for k, v in given.items() if k in ("brand", "font", "heading_font") and _line(v)}
+
+
+def short(plan: dict) -> str:
+    """Whose look it is in three or four words, for a reply's first line."""
+    which = case(plan)
+    if which == "kit":
+        return f"in the look of {shown(kit_title(plan))}"
+    return {"original": "in the look of your original", "colors": "in colors of its own"}.get(which) or ("in your org's own look" if inherits(plan) else "in Flow Tool Kit's standard look")
 
 
 def look(plan: dict) -> str:
@@ -337,9 +350,8 @@ def offer(plan: dict) -> str:
         return ""
     name = f"your {shown(whose(plan), '')} brand kit" if whose(plan) else "your brand kit"
     # One question mark: "Want this ... in your brand?" and "Make it next?" were two closing asks in one reply (issue 488)
-    return (f"Making {name} is its own step, once for your organization: I read your website, you pick the logo, colors and "
-            "fonts, it is kept in this Claude account, and this canvas is restyled when it is done. Want this form, and your next "
-            "forms and sites, in your brand? A. Yes (recommended): tell me your website's address B. Not now: keep this look")
+    return (f"Want this form, and your next forms and sites, in your own brand? I make {name} once, from your website. "
+            "A. Yes (recommended): tell me your website's address B. Not now: keep this look")
 
 
 def next_form(organization: str) -> str:

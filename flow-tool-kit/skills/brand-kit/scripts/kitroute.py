@@ -18,6 +18,7 @@ sys.path.insert(0, str(HERE))  # found under python3 -I too
 import brandkit  # noqa: E402
 import brandvalues  # noqa: E402
 import kitupdate  # noqa: E402
+import onequestion  # noqa: E402  shared: the one place that words a question
 import plainyes  # noqa: E402  shared: the one rule for a yes
 import siblings  # noqa: E402
 import theirreply  # noqa: E402
@@ -537,9 +538,7 @@ class Route:
                                              "asked": "as the file has them, with no picker" if self.unvouched else "the saved kit's, with no picker: only what the person named in this chat is changed",
                                              "by-hand": "written in the picks file, with no picker: the person did not choose them there"}[self.how()]
                   + (f"; changed after that: {named}" if named and self.how() != "asked" else "") + ".",
-                  "Show the draft and ask this one question in the same reply, word for word, and end the turn. The person answers it, never you:",
-                  plainyes.with_reply(question("Then: the draft and its yes", self.org).replace("<Title>", title)),
-                  "On their reply, whatever it says, run this with it word for word. Only a plain yes saves. " + theirreply.FILE_NOTE + ":", self.yes()]
+                  "Show the draft, then:", *theirreply.ask(self.question(), self.command(*self.answers()), self.id())]
         return [*lines, *self.others()]
 
     def where_from(self):
@@ -552,8 +551,10 @@ class Route:
                 "its file is not here, and is asked for after the yes" + (f"; that org calls it {orgs[role]}" if role in orgs else ""))
         return out
 
-    def yes(self):
-        return self.command(*self.answers(), f"--draft={self.id()}") + ' --their-words="<their reply>"'
+    def question(self):
+        """The one a yes saves on."""
+        title = brandkit.title(self.kit)
+        return onequestion.put([], "save", f"this as the design system {title}, in your Claude account", of=("brand kit", "design system", "kit"), names=[title])
 
     def replies(self):
         """What was said to the draft that is open, when it is this one, and was no plain yes."""
@@ -579,19 +580,17 @@ class Route:
             why = "that draft's question is not open: it was not shown here, or it was dropped"
         if why or not self.changed:
             return 1, [f"Nothing is saved: {why if self.changed else 'nothing changes'}. The draft as it is now, for the person to see before their yes:", *self.draft()]
-        if plainyes.is_plain(words):
+        if plainyes.is_plain(words, self.question()["asks"]):
             return 0, self.save()
         if self.same and (asked_for := self.asked_for()) and NO_AND_MORE.match(words):
             asked.unlink(missing_ok=True)
             return 1, self.no_to_some(words, asked_for)
         said = [*dict.fromkeys([*self.replies(), words])]
         asked.write_text(json.dumps({"id": self.id(), "replies": said}, ensure_ascii=False) + "\n", encoding="utf-8")
-        does = f"save \"{brandkit.title(self.kit)}\" with " + (f"what the draft lists: {'; '.join(self.changes())}" if self.previous and not self.unvouched else "the values the draft lists")
         return 1, [f"Nothing is saved: \"{plainyes.quoted(words)}\" is not a plain yes.",
                    "It asks for a value a kit holds: that is a new draft. Put it in the picks, and show the draft and the question the second one prints:",
                    self.picks_command() + " --set=<key>=<value>", self.command(*self.answers()),
-                   "It asks for nothing a kit holds, or you cannot tell what: say this, word for word, and end the turn:", "  " + plainyes.one_line(words, does),
-                   "On their next reply run:", self.yes()]
+                   "It asks for nothing a kit holds, or you cannot tell what:", *theirreply.ask(theirreply.once_more(words, self.question()), self.command(*self.answers()), self.id())]
 
     def asked_for(self):
         """{pick: the line of the draft it makes}, for each change they named in this chat."""

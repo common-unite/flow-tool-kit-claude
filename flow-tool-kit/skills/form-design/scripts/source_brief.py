@@ -91,18 +91,6 @@ def rule_count(ir: dict) -> int:
     return planrules.source_rule_count(ir) or len(ir.get("conditions") or [])
 
 
-def scripts_line(ir: dict) -> str:
-    """The read's one sentence about the page's scripts (formmigrate.chatlines.scripts_line), the same words the first
-    reply said: "each needs a rebuild decision" there and "nothing needs rebuilding" here was issue 477."""
-    import starter_plan  # here: it puts form-migrate's scripts on the path
-
-    if not ir.get("custom_scripts") or starter_plan.dateparts() is None:
-        return ""
-    from formmigrate import chatlines  # noqa: E402
-
-    return chatlines.scripts_line(ir)
-
-
 def read_line(ir: dict | None) -> str:
     """The READ line the read printed (formmigrate.chatlines.read_line), for the first reply that stays in view. "" with no source: a request in the
     person's own words has no page that was read (issue 743)."""
@@ -143,8 +131,7 @@ def brief(ir: dict, fields_for: dict) -> str:
         ("Connector", ["  " + line for line in others(ir.get("connector") or {}, ())]),
         ("Images", [f"  {flat(i)}" for i in ir.get("images") or []]),
         ("Scripts (open one in ir.json when it looks like form logic)",
-         [f"  {line}" for line in [scripts_line(ir)] if line]
-         + [f"  {s.get('index', n)}: {flat(s.get('body') or s, SCRIPT)}" for n, s in enumerate(ir.get("custom_scripts") or [])]),
+         [f"  {s.get('index', n)}: {flat(s.get('body') or s, SCRIPT)}" for n, s in enumerate(ir.get("custom_scripts") or [])]),
         ("Findings", [f"  {f.get('source')}: {f.get('message')}" for f in ir.get("findings") or []]),
     )
     for title, lines in parts:

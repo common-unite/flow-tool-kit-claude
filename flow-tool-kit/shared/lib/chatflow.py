@@ -198,19 +198,16 @@ def save(args, read, org, cb) -> dict:
         number = int(latest[0]["VersionNumber"])
         on = "No version of it is on, and none is turned on." if not found.get("IsActive") else "The version that is on now stays on: saving changes nothing in it."
         version = f"It is saved as version {number + 1} of the flow {found.get('Label')} ({name}), which has {number} {'version' if number == 1 else 'versions'} now. {on}"
-        full, save_type, names = stored_name(found), NEW_VERSION, ""
+        full, save_type = stored_name(found), NEW_VERSION
         look = f"SELECT Id FROM Flow WHERE DefinitionId = {cc.quoted([found['DurableId']])} AND VersionNumber > {number}"
     else:
         version = f"It is a new flow: the org has no flow named {name}."
-        full, save_type, names = bare, NEW, cb.namespace_line(org.check, bare)
+        full, save_type = bare, NEW
         look = (f"SELECT Id FROM Flow WHERE Definition.DeveloperName = {cc.quoted([bare])} AND Definition.NamespacePrefix = "
                 + (cc.quoted([org.namespace]) if org.namespace else "null"))
-    question = org.asked("\n".join([f"Save the flow {label} ({name}) in {org.words}, as a draft?", f"What it does: {about}",
-                                    when_it_runs(metadata["processType"], start.get("triggerType"), start.get("object"), start.get("recordTriggerType")),
-                                    version, *notes,
-                                    "It is saved as a draft that runs in user mode, never system mode. A draft does not run, and saving it turns nothing on: "
-                                    "turning it on is a question of its own. Nothing else is changed, and nothing is deleted."]),
-                         f"Shall I save it as a draft in {org.words}?", names)
+    question = org.asked([f"The flow {label}: {about}", when_it_runs(metadata["processType"], start.get("triggerType"), start.get("object"), start.get("recordTriggerType")), version.replace(f" ({name})", ""), *notes,
+                          "It is saved as a draft that runs in user mode, never system mode. A draft does not run: turning it on is a question of its own. Nothing else is changed, and nothing is deleted."],
+                         "save", "it as a draft", of=("flow", "draft"), names=[label])
     handed, kept = draft_file(args.file, args.out)
     if kept != sent:
         raise ValueError(f"the draft copy of {name} for a hand-over reads differently from what the save sends, so nothing is asked")
@@ -222,8 +219,6 @@ def save(args, read, org, cb) -> dict:
                           "say": f"The flow {label}: saved as a draft.", "look": {"by": "name", "soql": look, "tooling": True}, "read_back": read_back,
                           "expect": {"Status": "Draft", "RunInMode": USER_MODE, "ProcessType": metadata["processType"]}, "metadata_sent": sent,
                           "hand_over": hand_over(handed, name, full, kept, org.words)}],
-            "yes_to": {"do": ["save", "create", "add"], "what": ["flow", "draft"], "names": [label, name],
-                       "where": ["as a draft", "as draft", "in user mode", "as a draft in user mode", "as a draft, in user mode"]},
             "connector": SAVE_PLAN.format(name=name, org=org.words)}
 
 
@@ -253,19 +248,15 @@ def turn_on(args, read, org, cb) -> dict:
     now_on = before.get("activeVersionNumber")
     after = {**before, "activeVersionNumber": number}
     about = str(version.get("Description") or found.get("Description") or "").strip() or "(the flow has no description)"
-    question = org.asked("\n".join([f"Turn on the flow {label} ({name}), version {number}, in {org.words}?", f"What it does: {about}",
-                                    when_it_runs(found.get("ProcessType"), found.get("TriggerType"), found.get("TriggerObjectOrEventLabel"), found.get("RecordTriggerType"), "From then on it"),
-                                    f"It runs in user mode. {f'Version {now_on}, on now, is turned off by it.' if now_on else 'No version of it is on now.'}",
-                                    "Nothing else in the flow changes, and nothing is deleted. It is turned off again the same way, or in Flow Builder."]),
-                         f"Shall I turn it on in {org.words}?")
+    question = org.asked([f"The flow {label}, version {number}: {about}", when_it_runs(found.get("ProcessType"), found.get("TriggerType"), found.get("TriggerObjectOrEventLabel"), found.get("RecordTriggerType"), "From then on it"),
+                          f"It runs in user mode. {f'Version {now_on}, on now, is turned off by it.' if now_on else 'No version of it is on now.'}", "Nothing else in the flow changes, and nothing is deleted."],
+                         "turn", "it on", of=("flow",), names=[label])
     definition = f"{cb.API}/tooling/sobjects/FlowDefinition/{found['DurableId']}"
     return {"change": "flow_on", "question": question, "ids": {"on": found["DurableId"]},
             "requests": [{"step": "on", "kind": "update", "object": "FlowDefinition", "method": "PATCH", "path": definition, "body": {"Metadata": after},
                           "waits_for": [], "say": f"The flow {label}, version {number}: turned on.",
                           "read_back": cb.get(f"SELECT DurableId, ActiveVersionId, IsActive FROM FlowDefinitionView WHERE DurableId = {cc.quoted([found['DurableId']])}"),
-                          "expect": {"ActiveVersionId": version["DurableId"], "IsActive": True}}],
-            "yes_to": {"do": ["turn on", "activate", "switch on", "turn"], "what": ["flow", "version"], "names": [label, name, f"version {number}"],
-                       "where": ["on", f"version {number}", f"version {number} on"]}}
+                          "expect": {"ActiveVersionId": version["DurableId"], "IsActive": True}}]}
 
 
 def main(argv=None) -> int:

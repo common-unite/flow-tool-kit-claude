@@ -21,7 +21,7 @@ Two cases have a page of their own: a field the org lacks ([chat-fields.md](chat
 
 | Connector | A read | A change |
 |---|---|---|
-| Headless 360 | `dispatch_readonly` with `url` = `path`, `method` = `GET`, `queryParams` = `params` and `userType` = `builder`; with `skillId` (below) only when `url` is `/headless/metadata`. It refuses an address with a query in it | `dispatch` with `url` = `path`, `method`, `body` (its JSON typed in the call; a file or its name is refused), `userType` = `builder` and `skillId` (below). Only a new field's create has `params` (its `type` and `fullName`): send them as `queryParams` |
+| Headless 360 | `dispatch_readonly`, as the command prints beside its reads; with `skillId` (below) only when `url` is `/headless/metadata`. It refuses an address with a query in it | `dispatch` with `url` = `path`, `method`, `body` (its JSON typed in the call; a file or its name is refused), `userType` = `builder` and `skillId` (below). Only a new field's create has `params` (its `type` and `fullName`): send them as `queryParams` |
 | SObject All (not tried) | Its query tool with `soql`. A read with no `soql` is a record read by Id: the object and the Id at the end of `path`. A read marked `tooling`, or a request to `/headless/metadata`, is not one it can make: say so and stop | Its create and update tools: the object in `path`, the Id at its end, the `body` as it is |
 
 - **Every request is complete.** Nothing is adapted, added or put together here, and a request that cannot be sent as printed is a stop: say the exact answer.
@@ -55,14 +55,17 @@ python3 scripts/buildtemplate.py plan.json --dry-run --chat --out build-requests
 - **When the build question stops with a design reply that was not sent,** check and send that reply first.
 - **A read that fails** is saved as it came (its `errorCode`); the dry run then stops, and so does the build: say which read failed. Only a read that carries `if_refused` stops nothing: save what came back and go on.
 - **Every field has a home first.** When a field is missing and a generic one fits, the dry run stops: ask where ([chat-fields.md](chat-fields.md), Where the answers go). Never create the template before that.
-- **What the canvas showed is what is built.** Never change the plan between the yes to the canvas and the build question. A change the build needs goes in the design: draw it with form-design's `draw_plan.py`, publish it and let the person see it. Never with `canvas_state.py write` alone. The question names the rest under "Changed since the canvas you approved".
+- **What the canvas showed is what is built.** A change the build needs goes in the design: draw it with form-design's `draw_plan.py`, publish it and let the person see it before the question. Never with `canvas_state.py write` alone. The question names what changed in the plan since the canvas.
 - **A picture the org does not have** never stops the build, and chat never uploads one: the question names it, and the reply ends with how to add it.
 
 ## The question
 
-- **They said yes to the canvas's "Shall I build it in <org>?":** add `--approved "<their whole message>" --question <id>` to every run of the dry run, with the id the draw printed beside that reply. With no id, or the id of an earlier drawing, it builds nothing: the dry run prints its own question. The id proves which question the yes names and no more: no script can see whether the chat showed it. A name or a field given there, with nothing after it, is taken: never draw again for it. When it prints no `ask`, that yes covers the build: say its `say_now` lines and go on with its `next`.
-- **Else ask what it prints**: the `ask` alone, word for word, in its own message, and end the turn there. Add nothing, and never say a build or a check has started. Only a warning that changes what they get, and is not in it, goes above it.
-- **A person's name or "nobody" instead of a yes:** run it again with `--give-to` (or the username it lists). A name of a library match in place of a yes: do what the script prints.
+**"Build it" is the ask, not the yes.** Whatever they said to the canvas, the dry run runs and prints the one question; the yes to that question is the only thing that writes.
+
+- **What they gave with the ask goes in the run:** a component they name for a section `--call "<name>"`, a field of the org for a new one `--use <field>`, who gets the new fields `--give-to "<name>"` or `--give-to nobody`. The question then says it.
+- **Ask what it prints**: the `ask`, word for word, last in the reply, and end the turn there. Its words are the only ones that ask: add no question, no name or value of a field, no list of your own, and never say a build or a check has started. A `for_the_chat` warning that changes what they get goes above it in one line.
+- **They change the design while a question stands:** the draw prints one reply, what changed and then the build's question as it is now. Send that.
+- **An answer that changes the ask** (another person, another component, "new") is the dry run again with that option, and its new question.
 - **A build another chat started:** nothing in its file is believed. Run the dry run with `--resume build-requests.json --out build-requests-2.json` and a new `org-rows`: it reads the form, makes the requests again and asks its own question. The other scripts' files are made again by their own script.
 
 ## On the yes
@@ -73,9 +76,9 @@ python3 scripts/chatbuild.py yes build-requests.json --question <the question's 
 
 - **Give their whole message, as they typed it**, however long, never cut, joined, translated, restated or completed (quoted for the shell). Never make, shorten or finish one: no script can see who typed it.
 - **The id is the one printed with the question**, made of everything a yes to it writes, in which org and as whom. Another design is another question with another id: a yes with the older one writes nothing, and the question that stands now is printed.
-- **What is a yes:** only a plain one writes ("yes", "go ahead"). Every question that writes ends with: Reply "yes" to go ahead. Any other answer sends nothing, whatever else it says or repeats: it is a new ask, or it gets the one line the script prints.
+- **What is a yes:** a plain one ("yes", "go ahead"), alone or with the question's own words back ("yes, build it in the test org"). The script decides. Any other answer sends nothing: it is a new ask, or the same question again.
 - **Never tell the person the work has started before `chatbuild.py yes` has taken their answer.**
-- **On any other answer, ask only what it prints, and end the turn**: the one line, never the list again; or the new question whole, when the design changed since they were last asked. It closes the question: the one printed next has a new id, and only the person's next message is its answer. Never hand in the same message again in other words, and never run the script again to get another question. A change they do want goes in the design, and the new list is asked.
+- **On any other answer, say what it prints, and end the turn**: the very same question, with one line above it that says why. It has a new id, and only the person's next message is its answer. Never hand in the same message again in other words. A change they do want goes in the design, and the new question is asked.
 - **A no ends it:** say the line it prints, and do not ask again. A no to a change drops it: the design is what it was before. What they ask for beside the no is an ask of its own. When they ask for it later, `chatbuild.py resume` reads what is there and asks anew.
 
 ## Send and record
@@ -101,7 +104,8 @@ python3 scripts/chatbuild.py sent build-requests.json --step page:2 --id <Id>   
 **A refused or failed request is a stop.** `chatbuild.py refused build-requests.json --step <step> --error "<the exact message>"` (or `--rows <the whole answer>`; "Not sent: no skill" when that kept it back) prints what to tell them: what is in the org and what is missing. Say it, and end the turn. Delete nothing, send nothing else, try no other call. Going on is a new question with its own id.
 
 - **Your org changed since its library was synced** (a name taken, a field or a component gone): the line it prints says so, with the offer of a resync. Say that alone, and never look in the org yourself.
-- **An answer that may have worked** (a 500, "may already have been applied", no answer) is `chatbuild.py unclear build-requests.json --step <step> --error "<what came back>"`, with `--id` when one came back. `next` then gives only the reads that say whether it went through, and the request is not given again before they show it is not there, whatever is answered meanwhile.
+- **An answer that may have worked** (a 500, "may already have been applied", no answer) is `chatbuild.py unclear build-requests.json --step <step> --error "<what came back>"`, with `--id` when one came back. `next` then gives only the reads that say whether it went through. There as sent: the build goes on under the same yes. Not there: the request goes once more under it. A second time is a stop.
+- **A yes left unfinished** for hours in this chat: `chatbuild.py resume` reads what is there and goes on under the same yes when all of it is as sent. Otherwise it asks again, and names what is left by kind.
 
 ## The done reply
 
@@ -113,23 +117,23 @@ python3 scripts/chatbuild.py sent build-requests.json --step page:2 --id <Id>   
    python3 scripts/chatbuild.py words build-requests.json
    ```
 
-   Open the reply with its `say_first`, word for word. **Nothing is called built until it says so:** never say built, done, matches or "I checked it myself" in its place, and never read the org another way to say it. When it gives no words, open with "Not compared with the design: I can't say that anything in <org> matches it." A change that puts a difference right is the dry run again, with its own question.
-4. **Then what it printed with it, in this order:** `open_it` word for word (never a record Id as the only pointer to the form), `reused`, the `follow_ups`, and the next step. `pictures to upload and assign`, when there is one, ends the reply, its `what` word for word, with the files under `attach`; `values_below` goes under everything else.
-5. **Chat cannot open the form**, so `say_first` carries it every time: **"Not verified: nothing has opened the form. Check it in Preview Form before you share it: open every page, check each question's choices and amounts, answer each controlling question both ways, and on a public form open it signed out."**
+   **Nothing is called built until it says so:** never say built, done, matches or "I checked it myself" in its place, and never read the org another way to say it. When it gives no reply, open with "Not compared with the design: I can't say that anything in <org> matches it." A change that puts a difference right is the dry run again, with its own question.
+4. **The reply is printed whole, and sent whole,** after its check says READY: what the builder may not see and the one way to open it, what was made and how to open it, what to do before it is shared, trying it in Preview Form too, which chat cannot. Nothing of yours goes before it, in it or after it. The files under `attach` go with it.
+5. **They say "details", or ask about a field, a value or a setting:** `python3 scripts/chatbuild.py details build-requests.json` prints the full list, before the yes too. Say the part they ask about.
 
 **The files of the other scripts** (fields, access, who gets it, a value): the last `sent` prints their reads (`chatbuild.py reads <file>` again); save each under its step and run `chatbuild.py check <file> --rows <what came back>`. Until it passes, nothing of theirs is called done and no later step writes.
 
 ## What chat never does
 
-- **Never a delete, a test submission, an email, or a switch that sends one:** the plan's Send, Recipients and Attach PDF settings are left out, and `follow_ups` names them for the person.
+- **Never a delete, a test submission, an email, or a switch that sends one:** the plan's Send, Recipients and Attach PDF settings are left out, and the reply says so.
 - **Never anonymous Apex, or a whole form in one call.**
-- **Never a new reusable component:** its questions go on the section, and `follow_ups` offers it afterwards.
+- **Never a new reusable component:** its questions go on the section, and the full list offers it.
 
 A header of the form's own is sent before the form; refused, or no answer: give `sent` the answer (or `refused`). The build goes on only with what does not depend on the refused step: nothing depends on this one, and the done reply says it was not set.
 
 ## What chat does not build
 
-The dry run's `follow_ups` name each of these this plan needs, with who does it. Say each one, and after every build say what they tell you about access: which permission sets open this form's own fields, and which questions a site's guest user cannot read, or that it was not checked. Those questions do not show signed out, so say it before the link is shared.
+The question and the reply name what of this the plan needs, most important first, and the full list has the rest with who does it.
 
 | Step | Who |
 |---|---|

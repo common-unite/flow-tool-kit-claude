@@ -294,7 +294,7 @@ def unknown(s) -> bool:
 
 def warnings(plan: dict) -> list[str]:
     """What is drawn all the same: an unanswered suggestion already in the pages, and an entry the design has no drawing for."""
-    out = [f"suggestions: {s!r} is not one the design draws ({', '.join([*KINDS, SECTION])}): tell the person about it in your reply"
+    out = [f"suggestions: {s!r} is not one the design draws ({', '.join([*KINDS, SECTION])}): the reply says so"
            for s in plan.get("suggestions") or [] if unknown(s)]
     return out + [f"suggestions: {kind} is not answered and {_there(plan, kind)[0]!r} already asks it. It is drawn there as a suggestion and "
                   "the build leaves it out until it is approved; keep it out of the pages until then" for kind in proposed(plan) if _there(plan, kind)]

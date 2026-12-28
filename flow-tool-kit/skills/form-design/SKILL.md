@@ -1,6 +1,6 @@
 ---
 name: form-design
-description: Designs a Flow Tool Kit (FTK) form for Salesforce before it is built: plan.json and a review canvas. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, or to redraw a design after one. For a new form, run ftk-start first if it has not run yet.
+description: Designs a Flow Tool Kit (FTK) form for Salesforce before it is built, as plan.json and a review canvas. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, or to redraw a design after one. For a new form, run ftk-start first if it has not run yet.
 ---
 
 # Form Design
@@ -64,7 +64,7 @@ The canvas folder stays in the project beside the plan (`_forms/<slug>/design/`)
 
 ## Look at it before saying it is done
 
-Look at every board: in Claude Code the screenshots of the render check, before publishing; in chat the published canvas, **once, at the end of a round of changes**, never after each publish in between. Look for what a check cannot judge: words that read well, labels that show, boards that fit their content, and one heading for each page.
+In Claude Code look at every board on the screenshots of the render check, before publishing. In chat the person looks: no browser or preview tool opens the canvas, and the printed reply says so. Look for what a check cannot judge: words that read well, labels that show, boards that fit their content, and one heading for each page.
 
 When a run stops for one of these, read its page:
 
@@ -74,13 +74,13 @@ When a run stops for one of these, read its page:
 
 ## Tell the person what changed and what was assumed
 
-1. **With a source form, open with "Here's what I changed from your original and why"**: each `changes_from_source` entry in one plain line. With none, say the draft follows the original as it is.
-2. **Then the assumptions**: every gap taken as its recommendation, one line each, and whose look the form has, as the run prints it.
-3. **Then the run's closing lines**, where it puts them: one ask, last before the canvas link, and the rest as statements. In chat the draw prints this whole reply: say it as printed.
+**In chat the draw prints the whole reply. Send it as printed**: what it is, the link, at most five points (what was lost or changed first, then what was assumed), how many more are on the For you to decide board, and how to go on. Never add a list of pages, sections or settings: they are on the canvas.
+
+**In Claude Code,** where no reply is printed, say the same in the same order, from the lines the run prints: each `changes_from_source` entry in a few plain words, then every gap taken as its recommendation, then the run's one ask.
 
 ## During the review
 
-- **Comments pinned on the canvas are the review.** Read every open one, apply each to the plan, redraw with `--published all`, publish the calls it prints, and resolve what you applied. Read the canvas again right before publishing: a pinned comment makes a new version.
+- **Comments pinned on the canvas are the review.** Once they say to apply them, read every open one, put them all in one `--edits` list, redraw with `--published all` and publish the calls it prints. Resolve only one that was sent to you: one that is only pinned stays open, for the person to close. Read the canvas again right before publishing: a pinned comment makes a new version.
 - **Record each decision** and its reason in the plan's `decisions`. When a shared block changes, name every form it touches. Propose a comment that states a general preference as a house rule.
 - **A page's heading in plain words** ("add a page title and numbering here"): `planrules.header_edits(plan, request, page)` gives the `--edits`.
 - **On a form that is built (`build.template_id`), change only what was asked and what that forces.** Offer anything else, and ask once whether to rebuild the draft.

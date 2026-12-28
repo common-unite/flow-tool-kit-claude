@@ -143,6 +143,16 @@ def check(plan: dict, namespace: str | None, org, audiences=None) -> dict | None
     return {"sites": sites, "hidden": hidden}
 
 
+def with_new(found: dict | None, make: dict | None) -> dict | None:
+    """The same with the questions whose fields are made with the form (wholebuild.prepare): the org does not have them yet, so its reads say nothing of them, and nobody was given the new permission set
+    that opens them. A set of before may be a guest's already, and that is not known (the walk of issue 826: the reply named no question at all)."""
+    if not (found or {}).get("sites") or not make or "id" in make["covers"]["set"]:
+        return found
+    own, sites, have = make["covers"]["set"], [name for name, _ in found["sites"]], {(h["object"], h["question"]) for h in found["hidden"]}
+    return {**found, "hidden": [*({"question": r["label"], "object": r["object"], "field": r["api_name"], "sites": sites, "sets": [(own["label"], own["name"])]} for r in make["rows"]
+                                  if (r["object"], r["label"]) not in have), *found["hidden"]]}
+
+
 def facts(found: dict | None) -> list:
     """What was found as it can be compared: each hidden question's field on its object, the sites that hide it, and the sets that open it."""
     return sorted([f"{h['object']}.{h['field']}", sorted(h["sites"]), sorted(name for _, name in h["sets"])] for h in (found or {}).get("hidden") or [])

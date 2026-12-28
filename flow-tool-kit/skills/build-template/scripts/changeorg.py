@@ -150,5 +150,5 @@ def find(name: str, record: str | None, source: str | None, command: str) -> lis
 
 
 def _ask(reads: list, command: str) -> str:
-    return (json.dumps({"reads": reads}, indent=1, ensure_ascii=False) + "\nRun every read above in one message, as parallel tool calls, each once. Then this one command, a line for each answer: its key, then the "
+    return (json.dumps({"reads": reads}, indent=1, ensure_ascii=False) + "\nRun every read above in one message, as parallel tool calls, each once, " + cb.HOW_READ + ". Then this one command, a line for each answer: its key, then the "
             f"file the app saved it in, or the answer itself when it came back in the chat:\n{command} --answers - <<'ROWS'\n" + "\n".join(f"{r['key']} <the file, or the answer as it came>" for r in reads) + "\nROWS")

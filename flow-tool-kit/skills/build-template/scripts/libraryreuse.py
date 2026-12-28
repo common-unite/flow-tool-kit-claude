@@ -10,6 +10,7 @@ import re
 import sys
 
 import checked
+import onequestion
 import orgdesign
 import reusedcomponent
 import rowspec
@@ -84,10 +85,6 @@ def reused_by_default(plan: dict) -> list[dict]:
     return [c for c in plan.get("components") or [] if (c.get("library_match") or {}).get("by_default") and c["library_match"].get("answer") == "reuse"]
 
 
-SAY_NEW = (". They say to build one of the reused sections new, in place of a yes: that is no yes, so run this command again with --new \"<the section>\" and ask the "
-           "question it prints")
-
-
 def default_lines(plan: dict) -> list[str]:
     """The matches a plain yes reuses, each with its score and all it changes on the form, and how to say otherwise; then the ones they said to
     build new. Nothing of a form that is in the org already."""
@@ -100,13 +97,9 @@ def default_lines(plan: dict) -> list[str]:
         asked = str(m.get("question") or "").removeprefix(f"Reuse {reusedcomponent.called(m, asked=True)} for {m.get('section')}?").strip()
         return re.sub(r" \(match \d+%\)", "", asked) or "It asks the same questions, and nothing more."
     where = lambda m: m.get("section") or "its section"  # noqa: E731
-    out = []
-    if reused:
-        out = [f"{'This section fits a component' if len(reused) == 1 else f'These {len(reused)} sections each fit a component'} you have, so I recommend reusing {'it' if len(reused) == 1 else 'them'}, and a yes does:",
-               *(f"- {where(m)}: {reusedcomponent.called(m)}, {reusedcomponent.percent(m)}. {says(m)}" for m in reused),
-               (f"To build it new instead, say \"build {where(reused[0])} new\" in place of yes." if len(reused) == 1 else
-                f"To build one new instead, name it in place of yes: \"build {where(reused[0])} new\"." )]
-    return out + [f"{where(m)} is built new; {reusedcomponent.called(m)} fits it, {reusedcomponent.percent(m)}." for m in new]
+    out = [f"It reuses {'a component' if len(reused) == 1 else f'{len(reused)} components'} you have: "
+           + " ".join(f"{reusedcomponent.called(m)} for {where(m)}, {reusedcomponent.percent(m)}. {says(m)}" for m in reused)] if reused else []
+    return out + ([f"Built new, as you said: {onequestion.listed([where(m) for m in new])}."] if new else [])
 
 
 REUSE_OFFER = ("Before I build, I check your org's own form components, so this form reuses the ones you have. This org has no "
@@ -202,10 +195,15 @@ def library_lines(plan: dict) -> list[str]:
 
 
 def offer_lines(asks: list, also: bool = False) -> list[str]:
-    """The matches a yes has to name to take."""
-    head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
-    return [f"Your component library {'also ' if also else ''}fits {head}. A yes builds {'it' if len(asks) == 1 else 'each'} new. To use one, name it in place of yes:",
-            *(f"- {c['library_match'].get('question') or 'Reuse ' + reusedcomponent.called(c['library_match'], asked=True) + '?'}" for c in asks)] if asks else []
+    """The matches a yes does not take: they are built new unless the person names one."""
+    return [f"Your component library {'also ' if also else ''}has a near fit for {onequestion.listed([str(c['library_match'].get('section') or 'a section') for c in asks])}: "
+            f"{onequestion.listed([reusedcomponent.called(c['library_match']) for c in asks])}. {'That section is' if len(asks) == 1 else 'Those sections are'} built new."] if asks else []
+
+
+def offers(plan: dict) -> list[str]:
+    """What the question can be asked again with (samechange.OFFERS)."""
+    return [*(["new"] if any((c.get("library_match") or {}).get("by_default") for c in plan.get("components") or []) and not (plan.get("build") or {}).get("template_id") else []),
+            *(["reuse"] if library_asks(plan) else [])]
 
 
 def reuse_words(matches: list[dict]) -> dict[str, set[int]]:

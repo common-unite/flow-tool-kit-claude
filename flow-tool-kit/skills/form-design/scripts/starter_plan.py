@@ -41,6 +41,7 @@ from formdesign import agerule, conditions as rulewords, commonshape, consistenc
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
+import buildlist  # noqa: E402  who fills the form in, from the person's words
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's or a question's words
 import pagewords  # noqa: E402  the packaged footer
 import siblings  # noqa: E402
@@ -585,6 +586,9 @@ def box_words(field: dict, entry: dict, original: bool) -> None:
         entry.update(variant="attestation", attestation_text=linked(str(entry["label"]), field["links"]))
 
 
+LISTS_GONE = "The address pick lists are gone: "
+
+
 def list_changes(ir: dict, fields: list) -> list:
     """The pick lists an address's parts had in the source, named: the Address component asks each part as typed words or
     its own state list, so a list of the cities served no longer limits the answer (issue 656)."""
@@ -596,9 +600,9 @@ def list_changes(ir: dict, fields: list) -> list:
             lists.setdefault(str(source.get("label") or "").strip(" :*"), []).append(len(source["options"]))
     if not lists:
         return []
-    said = ", ".join(f"{label} ({max(counts)} choices)" for label, counts in lists.items())
-    return [{"change": f"The address pick lists are gone: {said}",
-             "why": "the Address component finds the address by search, so an address outside those lists can be entered too", "kind": "web"}]
+    said = ", ".join(f"{label} ({n} choices)" for n, label in sorted(((max(counts), label) for label, counts in lists.items()), key=lambda x: -x[0]))
+    return [{"change": f"{LISTS_GONE}{said}",
+             "why": "the Address component finds the address by search, so an address outside those lists can be entered too", "kind": "web", "said_first": True}]
 
 
 def section_words(ir: dict, nodes: dict, skip: set) -> dict:
@@ -998,6 +1002,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                      "" if headings and by_run else "Your details" if by_run else own
                      or ("" if headings else "Your details" if not page["sections"] else "More details"))
             page["sections"].append({"_key": (section_key, repeat_key), "Header_Title__c": str(title)[:80], "fields": []})
+            if said := (nodes.get(section_key) or {}).get("common_said"):
+                page["sections"][-1]["common_said"] = said
             if likert:
                 likert_section(page["sections"][-1], nodes[likert])
             elif by_run or (not named_sections and not own and not page_titles.get(page_key)):
@@ -1220,7 +1226,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     saves = bool((ir.get("form") or {}).get("save_and_resume"))
     if saves:
         decisions.append({"what": "Save Progress is on (Allow_Save_Progress__c, kept)", "why": "The source offers save and resume"})
-    intake = {"audience": "public guests", "edition": edition or "free", "catalog": "", "objects": ["Form_Submission", *known],
+    intake = {"audience": buildlist.audience_in(source.get("description")), "edition": edition or "free", "catalog": "", "objects": ["Form_Submission", *known],
               "build": "Form Template", "starter": True,
               "gap": {"asked": [], "defaults_taken": ["confirmation", "emails", *([] if saves else ["save_progress"]), "header"]}}
     if org_id:

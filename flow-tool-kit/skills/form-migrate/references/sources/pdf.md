@@ -124,7 +124,7 @@ pypdf gives every JavaScript action: on each box (Keystroke, Format, Validate, C
 | The script says | In `ir.json` |
 | --- | --- |
 | `getField("X").display = display.hidden` or `display.visible` (`noView`, `noPrint`), `.hidden = true` or `false`, in an `if ... else` or a ternary | a condition on X: `action: "show"`, `tag: "pdf-script"`, `tree`, and `when` (each `{source_id, operator, value}`) with `logic` AND or OR. A hide is its show rule turned round. A parent name (`phone`) reaches every box under it |
-| `getField("X").required = true` or `false` under a condition | a condition with `action: "require"`: said in the READ line as a required-when rule and counted as one |
+| `getField("X").required = true` or `false` under a condition | a condition with `action: "require"`: said in the READ line as a required-when rule, and counted once as such: never as a show or hide rule too |
 | the condition: `event.value`, `event.target.value`, `getField("Y").value` (`valueAsString`) with `==`, `!=`, `<`, `>`, `<=`, `>=`, `""` for blank; `isBoxChecked(0)`; a check box's `"Off"`; joined by `&&` or by `||` | a check box `TRUE`/`FALSE` (a box of a select-all list `INCLUDES`/`EXCLUDES`), a choice `==`/`!=` its option, a typed answer its comparison |
 | `AFSimple_Calculate("SUM", [...])` (PRD, AVG, MIN, MAX), simplified field notation (`BVCALC ... EVCALC`), `event.value =` arithmetic over `getField(...).value` | the field's `calculation` over field ids, `calculation_reads_as` in labels, `calculation_source` the script: a Form Submission formula field |
 | `AFNumber_`, `AFPercent_`, `AFDate_`, `AFSpecial_` Format or Keystroke | the field's answer type in `validation` (`currency`, `integer`, `number`, `date`, `phone`) |

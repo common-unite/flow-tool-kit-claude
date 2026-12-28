@@ -8,8 +8,7 @@ first (the org's namespace before any other), then one question of its own, then
 run stops and prints every read it still needs. ``org`` says which org it is (``words`` for the question, ``namespace``, ``id``),
 finds the permission set chat made for a plan (``known_set``), and reads what the question rests on (``rest``, through Tooling with
 ``tooling=True``), which is read again after the yes and before the change. ``named`` keeps the rows a name means (a package's apart). ``cb`` is chatbuild. A change is {"change", "question"
-(``org.asked(text, shall)``), "requests", "yes_to": the words its
-own yes may use, as chatbuild reads them, "next" when its answers are recorded another way than NEXT says, "also" (what else is printed
+(``org.asked(says, do, what)``), "requests", "next" when its answers are recorded another way than NEXT says, "also" (what else is printed
 with the question) and "keep" (what else the file holds, sealed with it)} or {"nothing_to_do"}. A route the org connector standard marks ``not yet`` writes nothing: ``on(cb)`` says
 whether the change's own is on, and ``make`` raises NotYet for another. ``args.reads_with``: a reader of its own, made from chatbuild's. Nothing here reaches an org. Python 3 standard library only.
 """
@@ -40,10 +39,9 @@ class Org:
         self.words, self.namespace, self.id = words, check["namespace"], check["org_id"]
         self.check, self.reader, self.cb, self.rested = check, reader, cb, []
 
-    def asked(self, text: str, shall: str, names: str = "") -> dict:
-        """The whole question, with its id: what it is about, one line on names where it makes something with one, and the one thing
-        to say yes to."""
-        return self.cb.question("\n".join(filter(None, [text, names, shall])))
+    def asked(self, says: list, do: str, what: str = "it", of=(), names=()) -> dict:
+        """The question, with its id: short statements, and the one thing to say yes to (onequestion.put)."""
+        return self.cb.question(self.cb.onequestion.put(says, do, what, self.words, of=of, names=names))
 
     def rest(self, soql: str, tooling: bool = False) -> list[dict]:
         """A read the question rests on: read again after the yes, before the change. Anything else there then is a stop."""
@@ -97,7 +95,8 @@ def arguments(parser) -> None:
 
 
 def print_reads(reader) -> int:
-    print(json.dumps({"reads": reader.needs, "next": "run each through the connector, save what came back under its key in one JSON file, and run "
+    from connectorskill import HOW_READ  # beside chatbuild.py, whose reader this is
+    print(json.dumps({"reads": reader.needs, "next": f"run each through the connector, {HOW_READ}, save what came back under its key in one JSON file, and run "
                       "this again with --rows <that file>; repeat while it prints reads"}, indent=1))
     return 0
 
@@ -150,7 +149,7 @@ def run(tool: str, skill_dir, on, what: str, args, make) -> int:
         return 0
     state = cb.sealed({"change": change["change"], "org": cb.org_words(row, args.connector), "namespace_check": check,
                        "requests": [*org.again(), *change["requests"]], "ids": change.get("ids") or {}, "done": [],
-                       "ask": change["question"]["text"], "question": change["question"], "yes_to": change["yes_to"], **(change.get("keep") or {})})
+                       "ask": change["question"]["text"], "question": change["question"], **(change.get("keep") or {})})
     write(args.out, state)
     said = {"ask": state["ask"], "question": state["question"]["id"], "requests": len(state["requests"]), "next": change.get("next") or NEXT}
     print(json.dumps({**(change.get("also") or {}), **said, **({"say_beside_it": change["beside"]} if change.get("beside") else {}),

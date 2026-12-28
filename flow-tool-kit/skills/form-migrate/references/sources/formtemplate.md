@@ -21,10 +21,9 @@ The connector is `parsed` (the template is its own mapping spec), and `form.temp
 Read-only: SOQL and describes through the Salesforce CLI, so it needs Claude Code. In chat, read the same records through a Salesforce connector and save them in the export's shape (the keys `extract.py` writes).
 
 ```bash
-cd <form-migrate skill>/scripts
-python3 -m formmigrate.sources.formtemplate.extract --org <alias> \
+PYTHONPATH=<form-migrate skill>/scripts python3 -m formmigrate.sources.formtemplate.extract --org <alias> \
     --template <Form Template Id or Name> \
-    --out <project>/_forms/formtemplate-<slug>/template-export.json
+    --out _forms/formtemplate-<slug>/template-export.json
 ```
 
 Then `adapter.build_from_file(".../template-export.json")` gives the IR. The adapter needs no org, so it can be rerun and tested offline from the export. The extractor reuses the field-audit org helpers (`fieldaudit`), which the Flow Tool Kit plugin ships with this skill.

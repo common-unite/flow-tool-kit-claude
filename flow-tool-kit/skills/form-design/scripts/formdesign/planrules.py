@@ -1235,12 +1235,28 @@ def source_texts(ir: dict | None) -> list[str]:
     return out
 
 
+AGE_SAID = re.compile(r"\b(?:under|below|over|above|(?:younger|older|less|more)\s+than|at\s+least|until|before|turn(?:s|ed)?|aged?)[\s-]+(?:they\s+(?:are|turn)\s+)?(?:the\s+)?(?:age\s+(?:of\s+)?)?(\d{1,3})\b"
+                      r"|\b(\d{1,3})\s*(?:\+|(?:years?\s+(?:old\s+|of\s+age\s+)?)?(?:or|and)\s+(?:older|over|up|above|under|younger)\b)", re.I)
+
+
+def persons_rule(rule: dict, ir: dict | None) -> bool:
+    """Whether the person asked for this show rule in their own words: in a later message (`asked`, askedfor.rules), or an age their description gives. The one test of it: the check of the counts and what the
+    reply says of them each had their own, so "a parent signs if the camper is under 18" was refused, lost, or said to them as a rule they never asked for."""
+    if rule.get("asked"):
+        return True
+    years = {int(c["value"]) for c in rule.get("conditions") or [] if "_Age_Calculated__c" in str(c.get("field")) and str(c.get("value") or "").isdigit()}
+    said = {int(a or b) + more for a, b in AGE_SAID.findall(str(((ir or {}).get("source") or {}).get("description") or "")) for more in (0, 1)}  # "17 or younger" is under 18
+    return bool(years) and years <= said
+
+
 def stated_rules(plan: dict, ir: dict | None) -> int:
-    """The plan's show/hide rules that the source states in words rather than as a rule (a heading "If Under 18" beside an
-    age question): each records those words in `source_stated`, and they must be the source's own."""
+    """The plan's show/hide rules that the source gives in words, and not as a rule of its own as well: a heading "If Under 18" beside an age question (each records those words in `source_stated`, and they
+    must be the source's own), or what the person asked for."""
     text = " ".join(source_texts(ir)).casefold()
-    return sum(1 for _, rule in conditions.iter_rules(plan)
-               if str(rule.get("source_stated") or "").strip() and str(rule["source_stated"]).strip().casefold() in text)
+    theirs = sum(persons_rule(rule, ir) for _, rule in conditions.iter_rules(plan))
+    written = sum(bool(c.get("age_rules")) for c in (ir or {}).get("conditions") or []) if theirs else 0
+    return max(0, theirs - written) + sum(1 for _, rule in conditions.iter_rules(plan) if not persons_rule(rule, ir)
+                                          and str(rule.get("source_stated") or "").strip() and str(rule["source_stated"]).strip().casefold() in text)
 
 
 def signature_problems(plan: dict) -> list[str]:
@@ -1473,8 +1489,8 @@ def unasked_statement(plan: dict, drop: dict) -> bool:
 
 def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
     """Each dropped entry a person saw in the source, refused: a visible question is placed, with its show rule when the
-    rule's question is on the form, else asked of everyone and the old rule recorded as a decision. Card details dropped
-    for payment need the payment step in their place."""
+    rule's question is on the form, else asked of everyone and the old rule recorded as a decision. One the person asked to leave out, in a change of the
+    design they have seen ("theirs", changes.py), is off. Card details dropped for payment need the payment step in their place."""
     by_id = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
     placed, inside, of_card = _placed_in(plan), asked_inside(plan, ir), card_ids(ir)
     problems, cards, asks = [], [], {str(f.get("id")) for f in not_carried(plan, ir)}
@@ -1485,7 +1501,7 @@ def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
         field = by_id.get(str(drop.get("source_id")))
         if str(drop.get("source_id")) in boxes:  # nobody could answer it (emptybox.py): the reply says where it went
             continue
-        if field is None or not seen_in_source(field) or held_by(plan, drop, inside, placed) or unasked_statement(plan, drop):
+        if field is None or not seen_in_source(field) or held_by(plan, drop, inside, placed) or unasked_statement(plan, drop) or drop.get("theirs"):
             continue
         if str(field.get("id")) in of_card:
             cards.append(field)
@@ -1822,7 +1838,10 @@ OTHER_PERSON = re.compile(r"\b(?:emergency|references?|referee|second|alternate|
 def other_person(section: dict, hits: list, others: dict) -> bool:
     """Whether these questions, on the applicant's own fields, ask about somebody else: the section's title or their own
     labels say so, or the questions beside them do (`others`, otherparty.of_plan). Another person's question elsewhere in
-    the section says nothing about them: a "Reference Phone" at the end of About You stopped the draw on First Name (issue 666)."""
+    the section says nothing about them: a "Reference Phone" at the end of About You stopped the draw on First Name (issue 666).
+    `common contact` is who fills in the form, whatever the section is called (issue 828)."""
+    if patterns.named_as(section)[:1] == ["contact"]:
+        return any(id(f) in others for f in hits)
     words = [str(section.get("Header_Title__c") or section.get("Title__c") or "")] + [str(f.get("label") or "") for f in hits]
     return bool(OTHER_PERSON.search(" ".join(words))) or any(id(f) in others for f in hits)
 

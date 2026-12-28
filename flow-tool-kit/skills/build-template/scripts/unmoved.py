@@ -24,6 +24,7 @@ import shlex
 
 import chatbuild as cb
 import madesofar
+import onequestion
 
 N = "FlowToolKit__"
 STEP, KEY, EVERY = "unmoved", "unmoved", "every_one"
@@ -164,9 +165,9 @@ def moved(state: dict, request: dict, found: list) -> list[str]:
 
 def stop(state: dict, what: list) -> dict:
     """No yes to that question can be carried out any more. The form is looked at again, and what the change does to it now is asked anew."""
-    there = madesofar.made(state)
-    wrote = f"Made before that, under your yes: {'; '.join(there)}. I stopped there" if there else "I wrote nothing"
-    line = f"Your form changed in your org after I asked: {'; '.join(what)}. {wrote}, so that nobody's work is lost. Not made: {'; '.join(madesofar.left(state))}. Shall I look at it again, and show you what this change does to it as it is now?"
+    there = madesofar.kinds(state, True)
+    line = onequestion.put(["Your form changed in your org after I asked, so I stopped before I wrote over anybody's work.", *(f"- {x}" for x in what), f"Made before that, under your yes: {there}." if there else "Nothing was written.",
+                            f"Not made: {madesofar.kinds(state, False)}."], "look", "at it again, and show you what this change does to it now")["text"]
     state["stuck"] = line
     state.pop("yes", None)
     plan = pathlib.Path(str(state.get("plan") or "plan.json"))

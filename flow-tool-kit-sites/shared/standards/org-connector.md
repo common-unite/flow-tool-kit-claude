@@ -67,7 +67,7 @@ The one rule for claude.ai chat, used by every skill that plans, offers, builds 
 
 | In chat | Say |
 |---|---|
-| Every field the form needs is in the org, and a connector is on | "I can build this form from here, in <org>. I'll show you every record first, and I build it once you say yes." |
+| Every field the form needs is in the org, and a connector is on | "I can build this form from here, in <org>. I'll say what I make first, and I build it once you say yes." |
 | A field is missing | The form is not created until every field has a home: ask the one question about it ([A field the org lacks](#a-field-the-org-lacks)) |
 | A route marked `not yet` below | "Not from chat yet: <what>." Then how it gets done: by the person, in Setup or Form Builder, or in Claude Code |
 | Not checked yet (no org read, targets marked `verify`) | "Whether it needs new fields is not checked yet. Once I can read your org I can build it from here." |
@@ -82,7 +82,7 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | Route | From chat | What it is, and what its yes names |
 |---|---|---|
 | Form Template, pages and sections | yes | Records, created and updated one at a time, each section's form as JSON. The yes names every one (build-template) |
-| New field: Text | yes | `POST /headless/metadata/CustomField` with `type` and `fullName` as query parameters and `type`, `fullName` and `xmlRep` in the body, whole, with the field skill's `skillId`, as the script prints it: nothing is adapted. The yes lists each field's label, type and object, and covers them all: their creates go together. Each kind below is sent the same way, and is tested on its own |
+| New field: Text | yes | `POST /headless/metadata/CustomField` with `type` and `fullName` as query parameters and `type`, `fullName` and `xmlRep` in the body, whole, with the field skill's `skillId`, as the script prints it: nothing is adapted. The question names each field by its label, one yes covers them all, and the reply after it gives the names: their creates go together. Each kind below is sent the same way, and is tested on its own |
 | New field: Picklist | yes | The same, with the field's own values in the list |
 | New field: Multi-select picklist | yes | The same |
 | New field: Long text | yes | The same |
@@ -98,7 +98,7 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | New field: Email | yes | The same |
 | New field: Phone | yes | The same |
 | New field: URL | yes | The same |
-| A permission set of chat's own, with access to its fields | yes | One set per form, Read and Edit on exactly the new fields, given to nobody: the whole build's yes or its own yes shows its API name and its label. No set in the org has either, a package's included: read before the question and again after the yes. A field the org had before is never opened: refused if marked new, else named as left out |
+| A permission set of chat's own, with access to its fields | yes | One set per form, Read and Edit on exactly the new fields, given to nobody: the whole build's question or its own names it by its label. No set in the org has either, a package's included: read before the question and again after the yes. A field the org had before is never opened: refused if marked new, else named as left out |
 | Giving someone a permission set | yes | `POST /tooling/sobjects/PermissionSetAssignment`. **More below** |
 | Giving someone a permission set chat did not make, that opens only this form's own fields | yes | The same assignment, of a set the org had, with the form's name or label, unchanged. Read whole before the question and again after the yes: its definition (asked for by the prefix and name of the set's own row), held against the org's own lists. **More below** |
 | Giving a guest user anything | not yet | A set, or access in a set a guest has: who has it is read first. When it is on, its yes says who in plain words: "anyone who is not signed in" |
@@ -165,7 +165,7 @@ Each goes on from its row above, and holds the same.
 - **Only a script's own printed request is ever sent.** A change to a form that is there, one setting included, is no exception: it goes in the plan, the build's dry run lists it, one yes, and `chatbuild.py next` gives the request (build-template's chat-changes.md). A value a check refuses is said to the person, never written another way.
 - **One change, one question, one message.** The fields, the access to them, giving it to someone, the form, a flow, a grant and an email are separate questions. None is bundled into another's yes, and a request that names the goal is not a yes. **Two questions name several changes, each in its own line,** and their yes covers those lines alone: a form's build with its new fields and who gets them, and a form's emails (`chatemail.py all`).
 - **Read whether the org has a namespace before any write:** `SELECT Id, Name, IsSandbox, NamespacePrefix FROM Organization`. No namespace, no prefix: none is ever assumed. With one, what is created or pointed at is named under it (a field sent without it was refused).
-  - A yes that makes something with a name of its own (a field, a permission set, an email template) says it in one line, with one of those names: a field is stored under the prefix, a permission set and an email template keep their own name. Any other yes does not mention it.
+  - A field is stored under the prefix; a permission set and an email template keep their own name. The reply after the change says the stored names, once: no question does.
   - A read that fails stops everything before the first write: say so.
 - **Then read what the change needs, in narrow queries.** A whole describe is too large for chat and goes wrong there.
 - **One create or update per record, in order, each Id kept as it comes** (new fields: one create each, sent together after their one yes). The connector refuses a whole form in one call (`composite/graph`), and it runs no anonymous Apex.
@@ -178,14 +178,14 @@ Each goes on from its row above, and holds the same.
   - New fields: one Tooling read gives every stored name, and their definitions are read by Id together, in one message, then checked once (Tooling gives Metadata for one record a query).
   - A created name is read back by Id through the Tooling API: the name in the create's answer can be the wrong one, and the name the org stored is the one the next request and the plan use. A new field is in no data read until someone has access to it; setup reads see it.
 - **A refused or failed request is a stop.** Say what is in the org and what is missing, delete nothing, and go on only after a new yes. Never another call, tool or route for the same change.
-- **An answer that may have worked** (a 500, "may already have been applied", no answer): read the org by name and by Id first (by date, where a record has no name), and never send it again before that read shows it is not there. A new yes does not skip the read. A new field that is not there goes once more under the yes it was sent on, with no new question. A kind of change nothing can read stops for good.
+- **An answer that may have worked** (a 500, "may already have been applied", no answer): read the org by name and by Id first (by date, where a record has no name), and never send it again before that read shows it is not there. A new yes does not skip the read. There as sent: go on under the same yes. Not there: it goes once more under that yes, with no new question, and a second time is a stop. A kind of change nothing can read stops for good.
 - **Only an answer that carries a Salesforce error code or a 4xx status is a refusal.** "Network error", "Service temporarily unavailable", `null` and nothing at all are unclear, and the org is read first. A change is handed out once.
 - **After the yes, before the first change, the org is read again:** another org, or another namespace, than the question named is a stop that says both. What the question rested on (who has a set, what it opens, a whole definition) is read again after every yes too, the second one included.
 - **A requests file is never edited.** It is sealed into its question: a request, an Id, a step done or a yes added by hand means it is written and asked again, and only GET, POST, PATCH and PUT are ever given.
-- **A file from another chat starts nothing, and nothing in it is believed.** The requests and what is done come again from the plan and the org's reads, and the question is asked again. One left for hours in this chat: the yes in it no longer counts, what exists is read and shown, and it is asked again.
-- **A yes answers the question just asked,** and only that one. Every stop asks a new one. Only a plain yes writes ("yes", "go ahead"). Any other answer sends nothing: it is a new ask, or it gets one line that says what would be done and asks again.
+- **A file from another chat starts nothing, and nothing in it is believed.** The requests and what is done come again from the plan and the org's reads, and the question is asked again. One left for hours in this chat: what exists is read, and the build goes on under the same yes only when all of it is as it was sent.
+- **A yes answers the question just asked,** and only that one. Every refusal asks a new one. Only a plain yes writes ("yes", "go ahead"), alone or with the question's own words back. Any other answer sends nothing: it is a new ask, or it gets the same question again.
 - **The person's words are recorded whole, as they typed them,** never cut, joined, translated, restated or completed.
-  - On any other answer than a plain yes ask only what the script prints (the one line, never the list again; the new question whole, when what a yes writes changed), and end the turn: a refused answer closes its question, and only the person's next message answers the new one.
+  - On any other answer than a plain yes say what the script prints (the same question, with one line above it that says why), and end the turn: only the person's next message answers it.
   - The scripts hold what they can (a new id, the refused words in the question, one answer in each run); none can see who typed the words it is handed, so never hand in a piece of a refused answer.
 - **A permission set is changed only when chat made it in this org,** by the plan's own record and the org's own answer for that Id; fields are added to it only when the org says it opens what chat's own set opens. A set a plan only names is never touched, and one of the same name or label is never written over. A set that was there already can be given, as it is, only when the org says it opens this form's own fields and nothing else (Chat's routes).
 - **A whole definition sent back** (a permission set, a value set): read the whole of it right before, send the whole of it, read it again and compare (`chatbuild.py compare`). The connector's guides contradict each other on whether an update replaces or merges. Anything else that differs is a stop.
@@ -198,7 +198,7 @@ Each goes on from its row above, and holds the same.
 
 1. **A packaged Flow Tool Kit field for the same thing** (Preferred Days, Preferred Times, the Contact 2 block, Agree/Consent): form-design puts the question there before the build, so it never reaches this question.
 2. **The form's generic fields** on Form Submission (Text Question, also for an email or phone question; Long Text Question, Number, Yes/No, Date, Boolean and URL Question, and the picklist kinds), read from the org: one that fits, not used on this form yet, with the question's own words as its label. Whenever one fits, this is the recommendation, and only the questions nothing fits are listed as new.
-3. **Chat creates the fields** nothing fits, after a yes that lists each with its label, type and object and names the org: one yes for the whole build, the access to them and who gets it included. Recommended only when nothing fits.
+3. **Chat creates the fields** nothing fits, after a question that names each by its label and says the org: one yes for the whole build, the access to them and who gets it included. Recommended only when nothing fits.
 4. **The person adds them by hand**, and says so; chat reads the org again and links them.
 5. **Claude Code creates them**, in chat. In a Claude Code session that builds through a connector, the person is in Claude Code already: this home is "I create them with the Salesforce CLI", offered only when the CLI is signed in to this org, and left out when it is not (`newfields.py --home --surface code`).
 

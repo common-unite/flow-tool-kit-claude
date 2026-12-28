@@ -15,15 +15,7 @@ The first canvas runs on ftk-start's first-canvas.md. This page is for everythin
 
 ## Change a drawn form
 
-Put every change in one list. The command applies it, checks the whole plan and draws. A refused list changes nothing: send it again with the fixes in it, or the file named after `CORRECTED:`.
-
-```bash
-python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat --published all --edits - <<'EDITS'
-[{"at": "pages[0].sections[1].Header_Subtitle__c", "remove": true},
- {"at": "field[tfa_12].required", "set": true},
- {"at": "dropped", "append": {"source_id": "tfa_99", "reason": "A spam timer, not a question"}}]
-EDITS
-```
+Put every change in one list, on the command each draw prints under `CHANGES`, with the shape of each kind of change: new words, a part less, a move, a new question. It applies the list, checks the whole plan and draws. A refused list changes nothing: send it again with the fixes in it, or the file named after `CORRECTED:`.
 
 - **`--published all`** when every call of the last draw went through (`--published 2` when only the first two did), so this draw sends only what changed since.
 - **`--their-words "<what they wrote>"`** beside `--edits`, for a change the person asked for in a later message: it is drawn whatever reply went before, and its reply carries what is still owed. A control past the design system's limit is drawn from it only when those words have the question's full name and the control ("the grade as radio buttons"), or are a plain yes to the one offer in a reply they had; else it is offered.
@@ -47,7 +39,7 @@ Open one only when its case comes up.
 | Their answer about a certification statement or a signature | [drawing.md](drawing.md), Suggestions |
 | Comments pinned on the canvas | [../SKILL.md](../SKILL.md), During the review |
 | A change that needs a decision: a shape, where an answer saves, reuse | [decisions.md](decisions.md) |
-| A yes to build it | build-template's `SKILL.md`, before anything else |
+| "Build it" | build-template's `SKILL.md`, before anything else |
 
 ## Publish
 
@@ -74,7 +66,7 @@ claude.ai shows a line written between two steps as the reply's heading, so a wo
 
 - **Write nothing between steps.** No progress line and no decision made on the way ("Description__c shows only on the stages overview, so the intro goes into Details__c"): what it changed for their form is one of the assumptions, in plain words. The one exception is the line that says what was refused.
 - **No note to yourself, before the first step either** ("Same fix as before").
-- **The reply says the run's lines, as printed** ([../../shared/standards/asking.md](../../../shared/standards/asking.md), The reply says the run's lines). A draw prints the finished reply, from its own first sentence, the result, to the canvas link: the first line is the printed one, every count and setting comes from the facts line, and every ask is a printed line. Run the check it prints (`reply_check.py`) on your reply: it says READY, or prints the reply whole with the lines you left out put in, which you check too. Send it once it is READY, and write no list of your own in its place.
+- **The reply says the run's lines, as printed** ([../../shared/standards/asking.md](../../../shared/standards/asking.md), The reply says the run's lines). A draw prints the finished reply: the result, the canvas link under it, at most five points, how many more are on the board, and how to go on. Run the check it prints (`reply_check.py`) on your reply: it says READY, or prints the reply whole with the lines you left out put in, which you check too. Send it once it is READY, and write no list of your own in its place.
 - **Say a change you made** only once the run has applied it.
 - **Differences from your original are the run's own too.** While a `Round` line says so, every `DIFFERENCE` line is fixed first, in this same turn, one `--edits` command a round. What is left goes under "Differences from your original", in plain words, never left out, and none is added from memory.
 - **Never name the workings**: no skill, script, batch, plan key or folder. Say what it means for them ("your form's questions"). A step's description is plain too: "Drawing your form".
@@ -84,7 +76,7 @@ claude.ai shows a line written between two steps as the reply's heading, so a wo
 
 A chat's working folder is emptied between chats, so the run keeps the plan and this org's settings inside the canvas (`project/plan.json`, or one `project/plan-<slug>.json` for each form, and `project/ftk-settings.json`). The next chat starts from the canvas link alone.
 
-- **The reply ends with the canvas link** and names no file. Write files to the outputs only when the person asks for them.
+- **The reply names no file.** Write files to the outputs only when the person asks for them.
 - **After a build writes the form's Ids into the plan**, put it back in the canvas before the reply, or the next chat builds a second form: `python3 scripts/canvas_state.py write _forms/<slug>/plan.json` (with `--published all` when every call of the last draw went through), then the one publish call it prints.
 
 ## Restyle with the kit, in one pass
