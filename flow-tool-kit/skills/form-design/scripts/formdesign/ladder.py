@@ -228,7 +228,7 @@ def named(field: dict, cat: dict, used: set, refused: set, before: list = (), ti
     person = "2" if row or fm.PERSON_TWO.search(label) or (not third and fm.PERSON_TWO.search(title)) else None
     asked = options(field)
     fields = cat["fields_index"][fm.SUBMISSION]["fields"]
-    values = {r["name"]: [str(v) for v in r.get("picklistValues") or []] for r in fieldfit.packaged_rows()}
+    values = {r["name"]: fieldfit.choices(r) for r in fieldfit.packaged_rows()}
 
     def fits(name: str) -> bool:
         if planrules.AGE.search(name):  # a formula on the birthdate: nobody can answer on it (issue 799)
@@ -398,7 +398,7 @@ def place(plan: dict) -> list[str]:
     used, kept = used_names(plan), suggested_names(plan)
     theirs = second_contact(plan, types := {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()})
     others = otherparty.of_plan(plan)
-    listed = {r["name"]: r.get("picklistValues") for r in fieldfit.packaged_rows()}
+    listed = {r["name"]: fieldfit.choices(r) for r in fieldfit.packaged_rows()}
     drafted = not planrules.has_source_form(plan)
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:

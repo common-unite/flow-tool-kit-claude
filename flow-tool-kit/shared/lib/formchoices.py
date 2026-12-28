@@ -45,6 +45,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cardstop  # noqa: E402  no component asks for a card's details (issue 743)
+import rulelogic  # noqa: E402  the logic of a rule that mixes "and" and "or", as the package reads it (issue 830)
 from formbuilder import FormBuilder, UNDEFINED, USER_VALIDATIONS, _clone  # noqa: E402
 
 __all__ = ["build_component", "extend_component", "copy_component", "choice_from_field", "with_namespace", "field_name", "package_key", "plain_checkbox", "ChoiceError",
@@ -211,6 +212,8 @@ def build_component(choices: dict, field_options: list | None = None, user_id: s
                           table_builder=table, flow_definitions=flow_definitions, default_question_types=default_question_types)
     if base is not None:
         builder.load_form(base)
+        for rule in builder.form.get("FlowToolKit__conditionalLogic__r") or []:
+            rulelogic.numbered(rule, from_one=True)
         builder.form.setdefault("FlowToolKit__conditionalLogic__r", [])
     else:
         builder.new_form()
@@ -282,6 +285,8 @@ def build_component(choices: dict, field_options: list | None = None, user_id: s
     builder.conditions()
     out = builder.to_json()
     _drop_unsaved_deletes(out)
+    for rule in out.get("FlowToolKit__conditionalLogic__r") or []:
+        rulelogic.numbered(rule)
     return out
 
 
@@ -373,6 +378,11 @@ def _add_rule(builder: FormBuilder, spec: dict, where: str) -> str:
     conditions = spec.get("conditions") or []
     if not conditions:
         raise ChoiceError(f"{where}: a rule needs at least one condition")
+    try:
+        spec = rulelogic.written(spec)
+    except rulelogic.LogicError as wrong:
+        raise ChoiceError(f"{where}: {wrong}") from None
+    conditions = spec["conditions"]
     rule = builder.add_rule()
     rname = rule["QualifiedApiName"]
     for _ in conditions[1:]:
@@ -394,7 +404,7 @@ def _add_rule(builder: FormBuilder, spec: dict, where: str) -> str:
     if kind != "AND" or spec.get("custom"):
         builder.set_rule_condition_type(rname, "CUSTOM" if spec.get("custom") else kind)
     if spec.get("custom"):
-        builder.set_rule_custom_logic(rname, spec["custom"])
+        builder.set_rule_custom_logic(rname, rulelogic.packaged(spec["custom"]))
         if builder.rule(rname).get("formvalidity"):
             raise ChoiceError(f"{where}: {builder.rule(rname)['formvalidity']}")
     if spec.get("display"):

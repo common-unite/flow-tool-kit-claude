@@ -2529,12 +2529,15 @@ def opens_with() -> str:
 def as_printed(out: dict, file) -> dict:
     """The question and what the chat does with it: it is held against what the chat is about to send, as form-design's draw holds its reply (reply_check.py). Live, a chat wrote the question in its own
     words, without the subjects and the folder, and the yes was to those (issue 803)."""
-    if "ask" not in out:
+    if "ask" not in out and not out.get("passed"):
         return out
     path = pathlib.Path(file).resolve()
     kept = path.with_name(path.stem + "-question")
-    ownfile.put(kept / "reply.json", {"lines": [x.strip() for x in out["ask"].split("\n") if x.strip()]})
+    said = out["ask"].split("\n") if "ask" in out else out["say_with_it"]
+    ownfile.put(kept / "reply.json", {"lines": [x.strip() for x in said if x.strip()]})
     check = pathlib.Path(cc.siblings.find(SKILL_DIR, "form-design", subdir="scripts", markers=["reply_check.py"])) / "reply_check.py"
+    if "ask" not in out:
+        return {**out, "next": f"{out['next']}. Before you send it, once: python3 {shlex.join([str(check), str(kept)])} - <<'REPLY' ... your whole reply ... REPLY. Only a reply it calls READY is sent"}
     return {**out, "next": f"{emailshort.ask_for_all(file)}. Now send this question as it is, every line of it, in this one reply. It asks one thing, their yes: what is still open is said in it, and nothing else is asked for beside it. Before you send the reply, once: "
                            f"python3 {shlex.join([str(check), str(kept)])} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or your reply with each line it left out put in: only a reply it calls READY is sent. "
                            + str(out.get("next") or "")}
@@ -2826,6 +2829,7 @@ def go(args) -> int:
                 out["next"] = "the reply is say_with_it: every line, in this order, and nothing of yours before it, in it or after it" + (
                     ". Attach the file of each hand_over to it. How it is put in is in the details: say those lines when they ask, as printed. Write no command of your own" if out.get("hand_over") else "") + (
                     f". The {LEFT} line stays marked as it is. When they give what it needs: {state['add_back']}, with their words, then its reads and its question" if state.get("add_back") else "") + f". {emailshort.ask_for_all(path)}"
+                out = as_printed(out, path)
             code = unread_back(out)
         else:
             out = record(cb, state, answers) or another_user(cb, state, path.parent) or group(cb, state, file)

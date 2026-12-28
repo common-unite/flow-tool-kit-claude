@@ -23,6 +23,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import headings  # noqa: E402  how the package draws a heading
 import pagewords  # noqa: E402  the words it shows around a page's sections
+import rulelogic  # noqa: E402  how a rule's conditions are joined (issue 830)
 import siblings  # noqa: E402
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy for the drawing and the build
 
@@ -104,14 +105,17 @@ def rule(condition: dict, level: str = "section") -> dict:
     rule (level "field") goes in the component's JSON, which only ever shows the field, so its mode is showWhen."""
     given = {**condition, "label": condition.get("label") or "",
              "conditions": [{**c, "field": c.get("field") or c.get("source_id") or ""} for c in condition.get("conditions") or []]}
+    logic = str(given.get("custom") or "") or None
+    if rulelogic.problem(given):
+        given["custom"] = None  # logic that cannot be read is shown as it was given: the check stops on it
     if level == "field":
-        entry = {k.removeprefix(writtenform.STAR): v for k, v in writtenform.field_rule(given, "rule").items()}
-        conds = [{k.removeprefix(writtenform.STAR): v for k, v in c.items()} for c in entry["conditions__r"]]
-        return {"mode": "showWhen", "type": entry["conditionType__c"], "logic": entry.get("customLogic__c"),
-                "conditions": [{"field": c["fieldName__c"], "operator": c["operation__c"], "value": c.get("value__c")} for c in conds]}
-    entry = writtenform.record_rule(given, given.get("object") or "Form_Submission__c")
-    return {"mode": entry["ruleMode"], "type": entry["conditionType"], "logic": entry.get("customLogic"),
-            "conditions": [{"field": c["fieldApiName"], "operator": c["operator"], "value": c["value"]} for c in entry["conditions"]]}
+        entry = writtenform.field_rule(given, "rule")
+    else:
+        entry = writtenform.record_rule(given, given.get("object") or "Form_Submission__c")
+    said = rulelogic.asked(rulelogic.held(entry) or {"mode": entry.get("ruleMode"), "type": writtenform.rule_type(given), "conditions": []})  # "does not include" in the plan's words, not as the package holds it
+    names = [c["field"] for c in given["conditions"]]
+    return {"mode": said["mode"] or "showWhen", "type": said["type"], "logic": said.get("custom") or (logic if rulelogic.problem(given) else None),
+            "conditions": [{"field": name, "operator": c["operator"], "value": c["value"]} for name, c in zip(names, said["conditions"])]}
 
 
 # ---------------------------------------------------------------- the template and its pages

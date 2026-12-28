@@ -41,8 +41,10 @@ from __future__ import annotations
 import json
 import re
 
+from ... import commonsections  # noqa: F401  puts the plugin's shared/lib on the path
 from ... import conditions as conditions_module
 from ... import ir
+import rulelogic  # noqa: E402  how a rule's conditions are joined, read either way (issue 830)
 
 STAR = "*__"
 
@@ -162,6 +164,7 @@ def _normalize_runtime(config: dict, namespace: str) -> dict:
         logic[raw_logic.get("Id") or raw_logic.get("QualifiedApiName") or str(len(logic))] = {
             "label": raw_logic.get("Label") or "",
             "condition_type": _get(raw_logic, namespace, "conditionType__c") or "AND",
+            "custom_logic": _get(raw_logic, namespace, "customLogic__c") or "",
             "display_type": _get(raw_logic, namespace, "displayType__c") or "",
             "conditions": [{
                 "position": _get(c, namespace, "position__c", 0),
@@ -301,51 +304,21 @@ def _input_type(describe_entry: dict | None, display_type: str) -> tuple[str, li
     return input_type, validation
 
 
-_TOKEN = re.compile(r"\s*(\(|\)|AND|OR|NOT|\d+)\s*", re.IGNORECASE)
-
-
 def _custom_logic(text: str, refs: dict[int, dict]) -> dict:
-    """'1 AND (2 OR NOT 3)' -> a condition tree over the numbered refs."""
-    tokens = [t.upper() for t in _TOKEN.findall(text or "")]
-    position = 0
+    """AND(1,OR(2,NOT(3))), as the package reads it, or with AND and OR between the numbers, as earlier builds wrote it -> a condition tree over the numbered refs."""
+    def tree(node):
+        if isinstance(node, int):
+            return refs[node]
+        if node[0] == "not":
+            return conditions_module.negate(tree(node[1]))
+        return (conditions_module.all_of if node[0] == "and" else conditions_module.any_of)([tree(part) for part in node[1]])
 
-    def peek():
-        return tokens[position] if position < len(tokens) else None
-
-    def take():
-        nonlocal position
-        position += 1
-        return tokens[position - 1]
-
-    def primary():
-        token = take()
-        if token == "(":
-            node = expression()
-            take()
-            return node
-        if token == "NOT":
-            return conditions_module.negate(primary())
-        if token is None or not token.isdigit() or int(token) not in refs:
-            raise conditions_module.ConditionSyntaxError(f"custom logic {text!r}: bad token {token!r}")
-        return refs[int(token)]
-
-    def chain(operator, lower, build):
-        operands = [lower()]
-        while peek() == operator:
-            take()
-            operands.append(lower())
-        return operands[0] if len(operands) == 1 else build(operands)
-
-    def term():
-        return chain("AND", primary, conditions_module.all_of)
-
-    def expression():
-        return chain("OR", term, conditions_module.any_of)
-
-    tree = expression()
-    if position != len(tokens):
-        raise conditions_module.ConditionSyntaxError(f"custom logic {text!r}: trailing tokens")
-    return tree
+    try:
+        return tree(rulelogic.read(text))
+    except KeyError as gone:
+        raise conditions_module.ConditionSyntaxError(f"custom logic {text!r}: no condition {gone}")
+    except rulelogic.LogicError as wrong:
+        raise conditions_module.ConditionSyntaxError(str(wrong))
 
 
 def _condition_tree(items, condition_type, custom, hide, make_ref):
@@ -496,10 +469,12 @@ def build(export: dict) -> dict:
     def rule_ref(obj, field, operation, value):
         entry = describe_entry(obj, field)
         field_label = (entry or {}).get("label") or field
+        over = operation == "EXCLUDES"  # earlier builds wrote it, and the package has no such operator: it is INCLUDES turned over (issue 830)
+        operation = "INCLUDES" if over else operation
         text = f"{operation} {value}".strip() if value not in (None, "") else operation
         reference = f"{obj}.{field}::{text}"
         option_labels[reference] = (text, field_label)
-        return conditions_module.ref(reference)
+        return conditions_module.negate(conditions_module.ref(reference)) if over else conditions_module.ref(reference)
 
     def template_rule(raw, element_id, tag, label) -> bool:
         """A page or page-section rule (Conditional_Logic__c JSON) as a condition tree."""

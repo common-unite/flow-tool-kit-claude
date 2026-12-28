@@ -163,8 +163,8 @@ class Said:
 
 
 LIVE = "Real people get it at once, as this form sends it already."
-NO_CONTACT = "As the form is set, nobody gets the confirmation yet: it goes to the contact an answer becomes, and this form makes none. Ask me to set that up."
-MAKE_CONTACTS = "The form has to make a contact of each answer, or nobody gets the confirmation. Ask me to set that up."
+NO_CONTACT = "Nobody gets the confirmation yet. It is sent to a contact in your org, and this form saves nobody as a contact. Ask me to set that up."
+MAKE_CONTACTS = "Nobody gets the confirmation until the form saves each person as a contact in your org. Ask me to set that up."
 SWITCHED_OFF = "Nobody gets the {} until you turn on its sending: I say how after this."
 TURN_ON = "Turn on the sending of the {} on the form. Say \"details\" for where."
 PARTS = {"Subject": "subject", "HtmlValue": "text", "Body": "plain-text copy", "IsActive": "being active"}

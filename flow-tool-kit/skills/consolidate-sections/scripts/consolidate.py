@@ -232,12 +232,15 @@ def latest_record_design(rows, name):
 # ---- what a design asks ------------------------------------------------------------------------------------------------
 
 def rules_by_name(design):
+    if str(HERE.parents[2] / "shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
+    import rulelogic  # how a rule's conditions are joined, the same whichever way it is written (issue 830)
     out = {}
     for rule in get(design, "conditionalLogic__r") or []:
-        conditions = sorted((bare(field_of(c)).lower(), str(get(c, "operation__c") or ""),
-                             str(get(c, "value__c") if get(c, "value__c") is not None else ""))
-                            for c in get(rule, "conditions__r") or [])
-        out[rule.get("QualifiedApiName")] = {"type": get(rule, "conditionType__c") or "AND", "logic": get(rule, "customLogic__c") or "",
+        said = rulelogic.asked(rulelogic.held(rule) or {"type": get(rule, "conditionType__c")})
+        conditions = sorted((bare(field_of(c)).lower(), str(asks["operator"] or ""), str(asks["value"] if asks["value"] is not None else ""))
+                            for c, asks in zip(get(rule, "conditions__r") or [], said.get("conditions") or []))
+        out[rule.get("QualifiedApiName")] = {"type": said.get("type") or "AND", "logic": rulelogic.in_words(said.get("custom")),
                                              "conditions": conditions}
     return out
 

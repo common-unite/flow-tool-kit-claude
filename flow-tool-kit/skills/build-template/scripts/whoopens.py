@@ -1,6 +1,7 @@
 """Who can fill in a form's own fields: read from the org, and said in the build's question and its reply (issue 693). Python 3 standard library only."""
 from __future__ import annotations
 
+import buildlist
 import newfields
 import onequestion
 from orgfacts import VIEW_SETUP
@@ -73,7 +74,7 @@ def access_follow_up(plan: dict, namespace: str | None, opened: dict | None) -> 
     if not own:
         return None
     many, said = f"{len(own)} field{'s' if len(own) != 1 else ''} of your org's own {'are' if len(own) != 1 else 'is'} on this form. ", who_opens(opened)
-    return {"follow_up": ACCESS, "names": sorted(set(own.values())), "skill": "build-template (scripts/newfields.py --chat assign)",
+    return {"follow_up": ACCESS, "signed_in": buildlist.signed_in_only(plan), "names": sorted(set(own.values())), "skill": "build-template (scripts/newfields.py --chat assign)",
             "what": f"{many}{said}Who has none of those does not see these questions; which profiles open them was not checked. Before anyone else opens the form, see who needs "
                     "it: newfields.py --chat assign asks about giving the form's own set, and a set that opens more is given in Setup."}
 

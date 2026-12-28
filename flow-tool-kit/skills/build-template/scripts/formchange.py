@@ -22,6 +22,7 @@ import chatbuild as cb
 import fieldmeaning  # the shared folder is on the path: chatbuild puts it there
 import recordcomponents
 import reusedcomponent
+import rulelogic
 import shortform
 from sforg import BuildError
 
@@ -41,6 +42,7 @@ REFERS = ("fieldName__r", "Object__r", "Form_Object__r")  # a name under one of 
 NO_NEWS = {"QualifiedApiName", "DeveloperName", "position"}  # a generated name, or a place (the order is said once)
 UNSEEN = {"tags"}  # a form's own setting that nobody who fills it in or edits it sees
 CHOICES = "picklistOptionOverrides"
+FEW = 6  # of a new question's choices, or of a new section's questions said with theirs: more are counted
 OWN_WORDS = ("customLabelLong", "customLabel", "Label")
 WHEN_MISSING = {"widthLarge": "12"}  # what the package draws when a form does not say it, and a build always says
 OWN_BOX = {"signaturePad": "it becomes a box people sign by hand", "imageUpload": "it becomes a box for a picture", "fileUpload": "it becomes a box for files"}
@@ -256,8 +258,11 @@ def _choices(value) -> list[str]:
 def _new_question(question: dict) -> str:
     """A question the form did not ask before, with what a person has to know of it: whether it has to be answered, and its choices."""
     by = {cb.bare_key(k): v for k, v in question.items()}
-    offered = _choices(by.get(CHOICES))
-    return f"{_question(question)} ({'required' if by.get('required') in (True, 'true', 1) else 'optional'}{', with the choices ' + ', '.join(offered) if offered else ''}{', with a rule for when it shows' if by.get('conditionalLogic') else ''})"
+    shown = cb.opened_json(by.get("picklistOptionSettings"))
+    shown = shown if isinstance(shown, dict) else {}
+    offered = [str((shown.get(x) or {}).get("label") or x) for x in _choices(by.get(CHOICES))]  # as a person reads them, never the code one is stored as
+    listed = "" if not offered else f", with the choices {', '.join(offered)}" if len(offered) <= FEW else f", with a list of {len(offered)} choices{', Other among them' if 'Other' in offered else ''}"
+    return f"{_question(question)} ({'required' if by.get('required') in (True, 'true', 1) else 'optional'}{listed}{', with a rule for when it shows' if by.get('conditionalLogic') else ''})"
 
 
 def _choices_change(was, now) -> str:
@@ -282,7 +287,7 @@ def _question_changes(was: dict, now: dict, was_rules: dict, now_rules: dict, ma
         a, b = (q.get(key, WHEN_MISSING.get(key)) for q in (old, new))
         if key == "conditionalLogic":
             a, b = (_plain(rules.get(str(x)), made) if x else None for x, rules in ((a, was_rules), (b, now_rules)))
-            out += [] if a == b else [f"when it shows {'has a rule now' if not a else 'has no rule any more' if not b else 'changes'}"]
+            out += [] if a == b else [rulelogic.mended()] if rulelogic.mends(a, b) else [f"when it shows {'has a rule now' if not a else 'has no rule any more' if not b else 'changes'}"]
         elif cb.same_json(a, b) or cb.same(a, b) or {str(a), str(b)} <= made:
             continue
         elif key == "required" and {str(x).casefold() for x in (a, b)} <= {"true", "false", "none"}:
@@ -454,7 +459,8 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
                 its = [_named_now(x, held, ids) for x in requests if x.get("object") == cb.SECTION and x["step"].startswith(r["step"] + "/")]
                 out.append(f"- {place}: a new page" + (f", with {', '.join(its)}" if its else ""))
             elif not page_too:
-                new = [_question(q) for q in _parts(r["body"].get(FORM))[0]] if library.get(r["step"]) != "reuse" else []  # while a component is offered for it too: a yes makes these
+                asked = _parts(r["body"].get(FORM))[0]
+                new = [(_new_question if len(asked) <= 2 else _question)(q) for q in asked] if library.get(r["step"]) != "reuse" else []  # while a component is offered for it too: a yes makes these
                 out.append(f"- {place}: a new section" + (f", asking {'; '.join(new)}" if new else ""))
             continue
         row, changes, own = cb.row_of(held, ids[r["step"]]), [], list(r.get("also") or [])
@@ -480,6 +486,8 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
                 own += [x for x in new if not (refilled and x.startswith("the settings of its form"))]
             elif key == LINK:  # an Id, so never its value; a section that shows another component says so by its form
                 own += ["its link to a component of your org"] if cb.same_field(cb.SECTION, FORM, r["body"].get(FORM), row.get(FORM)) else []
+            elif rulelogic.mends(was, value, key):
+                own.append(rulelogic.mended(key.removeprefix(N)))
             elif key == COMPONENT and r["step"] in library:
                 own += ["Flow Tool Kit's default component is cleared from it"] * (was == DEFAULT_COMPONENT and library[r["step"]] != "reuse")
             elif key == COMPONENT and was == DEFAULT_COMPONENT and _none(value):

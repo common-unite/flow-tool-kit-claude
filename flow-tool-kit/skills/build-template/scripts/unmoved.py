@@ -11,7 +11,7 @@ an answer that never came, a second write and a new yes each have it read again 
     watch     that read, as the first request of the file
     ahead     the same one, before the first write of a step of its own (a new field)
     as_asked  that step's file, held to the records as the question had them
-    moved     what the answer says. A record this very file has written since is its own, and is not compared
+    moved     what the answer says. A record this very file has written since is its own, and is not compared; one the package saved because of our own write is read whole first (renumbered.py)
     stop      what the person is told, and the way on
 
 Python 3 standard library only.
@@ -24,6 +24,7 @@ import shlex
 
 import chatbuild as cb
 import madesofar
+import renumbered
 import onequestion
 
 N = "FlowToolKit__"
@@ -150,16 +151,21 @@ def as_asked(new: dict, old: dict) -> None:
 
 
 def moved(state: dict, request: dict, found: list) -> list[str]:
-    now = stamps(found)
-    state["moved"] = [r for r, x in request[KEY].items() if x["of"] not in state["done"] and (not x["stamp"] or now.get(r) != x["stamp"])]
+    now, was = stamps(found), state.get("as_it_was") or {}
+    moved_now = [r for r, x in request[KEY].items() if x["of"] not in state["done"] and (not x["stamp"] or now.get(r) != x["stamp"])]
+    ours = [r for r in moved_now if r in now and r in renumbered.saved_again(state, was)] if was and moved_now else []
+    state["moved"] = [r for r in moved_now if r not in ours]
     out = [f"{request[KEY][r]['what']} {'was changed' if r in now else 'is not there any more'}" for r in state["moved"]]
     if EVERY in request:
         kind = "page" if f" FROM {cb.PAGE} " in str(request.get("soql")) else "section"
         there = {_short(r.get("Id")) for r in found}
         added = there - set(request[EVERY]) - {_short(i) for i in state["ids"].values()}
+        added -= renumbered.came_with(state, added, found) if kind == "section" else set()
         gone = set(request[EVERY]) - there - set(state["moved"])
         out += [f"{len(x)} {kind}{'s' if len(x) != 1 else ''} {'were' if len(x) != 1 else 'was'} {what}" for x, what in ((added, "added to it"), (gone, "taken off it")) if x]
         state["moved"] = [*state["moved"], *sorted(added | gone)]
+    if ours and not out:
+        renumbered.look(state, ours, now, was)
     return out
 
 

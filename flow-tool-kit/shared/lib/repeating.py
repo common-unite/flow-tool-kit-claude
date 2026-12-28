@@ -22,6 +22,7 @@ from xml.sax.saxutils import escape
 
 import cardstop
 import checked
+import rulelogic
 
 KINDS = ("repeater", "table")
 PLACES = ("section", "flow-screen")
@@ -511,7 +512,14 @@ def check_extra(spec, known, where_label):
     for name in (spec.get("extra") or {}):
         if name not in known:
             out.append(error("extra", not_one(name, known, "a " + where_label)))
+        elif name in rulelogic.STORED and rulelogic.stored_problem(spec["extra"][name]):
+            out.append(error("extra", "%s: %s" % (name, rulelogic.stored_problem(spec["extra"][name]))))
     return out
+
+
+def extra_of(spec):
+    """spec['extra'] as it is written: a rule in it with its logic as Flow Tool Kit reads it (issue 830)."""
+    return {name: rulelogic.stored(value, name) if name in rulelogic.STORED else value for name, value in (spec.get("extra") or {}).items()}
 
 
 # ---------------------------------------------------------------- the page section writer
@@ -563,7 +571,7 @@ def section_fields(spec, record=False, namespace=DEFAULT_NAMESPACE):
         elif spec.get("component_json"):
             f["FormConfigJSON__c"] = json.dumps({"formSelectionMode": "custom", "object": obj,
                                                  "formJsonConfig": json.dumps(spec["component_json"])})
-    f.update(spec.get("extra") or {})
+    f.update(extra_of(spec))
     if not record:  # plan keys: what a row is, and the printed table, which form-design holds the plan to
         f.update({key: spec[key] for key in ("row_is", "source_table") if spec.get(key) is not None})
     return f

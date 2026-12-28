@@ -99,7 +99,7 @@ The choices file holds only decisions (placeholder values shown):
 - **Component:** `name` (the purpose name, no `_v0`), `label`, `object`, `description`, `category` (`Component(s)` for a reusable block), `type` (`form` or `table`), `folder`, `tags`, and `form` for any other root setting by its API name (`Submission_Field_Map__c` from `component.py map`).
 - **Sections:** `type` (`input`, `address`, `likert`, `richText`, `banner`, `recordCard`, `image`, `divider`, `accordion`, `carousel`, `flowScreen`, `lwcSection`, `formComponent`, or the `sectionType__c` value), `title`, `settings` (section keys by API name: `subtitle__c`, `richText__c`, `sectionTheme__c` is the frame, and so on), `fields`, `rule`.
 - **Fields:** `field` (the field's API name), `type` (its data type when the org was not read; `--fields` takes the org's field rows instead), `label` (the question as asked, `customLabel__c`), `required`, `read_only`, `widths` (large, medium, small), `settings` (every display key by API name: `picklistType__c`, `numberType__c`, `helpText__c`...), `rule` (a rule's `key`).
-- **Rules:** `key`, `label` (a few plain words, at most 40 characters), `type` (`AND`, `OR`, `CUSTOM`), `custom` (`(1 OR 2) AND 3`), `display`, `conditions` (`field`, `type`, `operator`, `value`).
+- **Rules:** `key`, `label` (a few plain words, at most 40 characters), `type` (`AND`, `OR`, `CUSTOM`), `custom` (`AND(1,OR(2,3))`), `display`, `conditions` (`field`, `type`, `operator`, `value`).
 
 What the builder writes, so you never do:
 

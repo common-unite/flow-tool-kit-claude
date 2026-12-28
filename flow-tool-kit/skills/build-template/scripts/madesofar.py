@@ -52,7 +52,7 @@ def keep(state: dict) -> None:
             at.write_text(json.dumps([x for x in _held(state["plan"]) if x.get("yes") != state.get("root")], indent=1, ensure_ascii=False), encoding="utf-8")
     if at and made and state.get("root"):
         held = _held(state["plan"])
-        now = [x for x in held if {k: x.get(k) for k in ("yes", "step")} != _mine(state)] + [{**_mine(state), "made": made}]
+        now = [x for x in held if {k: x.get(k) for k in ("yes", "step")} != _mine(state)] + [{**_mine(state), "made": made, "changes": [x for x in state.get("updated") or [] if isinstance(x, str)], "plan_is": _design(state["plan"])}]
         if now != held:
             at.write_text(json.dumps(now, indent=1, ensure_ascii=False), encoding="utf-8")
 
@@ -60,6 +60,19 @@ def keep(state: dict) -> None:
 def before(plan) -> list[str]:
     """What is in the org of a build or a change that never came to its end."""
     return list(dict.fromkeys(str(m) for x in _held(plan) for m in x["made"]))
+
+
+def _design(plan) -> str:
+    import chatbuild as cb
+    return cb.bound_to(json.loads(pathlib.Path(str(plan)).read_text(encoding="utf-8")))
+
+
+def changes(plan) -> list[str]:
+    """What the change that was stopped does, in its question's own lines, while the design is still the one they were said of. After another edit, "it becomes required" may be what they took back:
+    the look then finds nothing to write, and it is not so in the org."""
+    held = _held(plan)
+    now = _design(plan) if held else None
+    return list(dict.fromkeys(str(x) for one in held if one.get("plan_is") == now for x in one.get("changes") or []))
 
 
 def made(state: dict) -> list[str]:

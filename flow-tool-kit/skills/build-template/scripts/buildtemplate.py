@@ -64,6 +64,7 @@ import checked  # noqa: E402  the record a specialist skill's check leaves in pl
 import conversionwords  # noqa: E402  what submissions create, said as the canvas said it
 import fieldmap  # noqa: E402
 import formchange  # noqa: E402  what an update changes, from the org as it is (issue 694)
+import formbuilder  # noqa: E402
 import formchoices  # noqa: E402  every form, section and header JSON, made by the Python Form Builder from choices
 import formlabels  # noqa: E402
 import formnames  # noqa: E402
@@ -95,6 +96,7 @@ import reusedcomponent  # noqa: E402  a reused component as the form really show
 import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
 import componentnow  # noqa: E402  a copy is made of what the component asks right now
+import renumbered  # noqa: E402
 import unmoved  # noqa: E402  what a change writes is as it was when it was asked about
 import onequestion  # noqa: E402  the one place that words a question
 import newquestion  # noqa: E402  a new form's question, whole (issue 817)
@@ -102,6 +104,7 @@ import wholebuild  # noqa: E402  one question for the whole chat build
 import changelibrary  # noqa: E402  the form as the org's library lists it, for the end of a change (issue 761)
 import changeknown  # noqa: E402  what a change knows without the org (issue 761)
 from whoopens import VIEW_SETUP, access_follow_up, access_lines, for_the_builder, open_to  # noqa: E402,F401  who can fill the form in
+import rulelogic  # noqa: E402  how a rule's conditions are joined, as the package reads it (issue 830)
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy shared with form-design
 import copyrules  # noqa: E402  the words a page and a section need, one copy shared with form-design
 import guestread  # noqa: E402  which questions a site's guest user cannot read, and what opens them
@@ -339,7 +342,7 @@ def record_fields(entry: dict, obj: str, names: Names) -> dict:
         if key == "Name" or key.endswith("__c"):
             resolved = names.record_key(obj, key)
             if resolved:
-                out[resolved] = value
+                out[resolved] = rulelogic.stored(value, key) if key.removeprefix(N) in rulelogic.STORED else value
     return out
 
 
@@ -378,9 +381,28 @@ def check_rule(condition: dict, where: str) -> list[str]:
             problems.append(f"{where}: the value {c.get('value')!r} holds a second question; split the rule into one condition per question")
     if (condition.get("type") or "AND").upper() not in ("AND", "OR", "CUSTOM"):
         problems.append(f"{where}: type must be AND, OR or CUSTOM")
-    if (condition.get("type") or "").upper() == "CUSTOM" and not condition.get("custom"):
-        problems.append(f"{where}: a CUSTOM rule needs its logic in custom, for example \"(1 OR 2) AND 3\"")
+    if rulelogic.problem(condition):
+        problems.append(f"{where}: {rulelogic.problem(condition)}")
+    problems += [f"{where}: {x}" for x in rulelogic.unread(condition)]
     return problems + check_label(condition.get("label"), f"{where}: rule")
+
+
+def _asked(plan: dict) -> dict:
+    """{a field's bare name: the question on it}, without the ones two questions ask in two ways."""
+    out: dict = {}
+    for f in (f for p in plan.get("pages") or [] for s in p.get("sections") or [] for part in fieldmap.section_parts(s) for f in part.get("fields") or [] if f.get("field")):
+        out.setdefault(bare_field(f["field"]), []).append(f)
+    return {name: fields[0] for name, fields in out.items() if len({(f.get("control"), f.get("variant") in rulelogic.CHOSEN) for f in fields}) == 1}
+
+
+def payment_rule_problems(plan: dict, condition: dict) -> list[str]:
+    """What the payment step would not take: it checks each condition against the operators Form Builder offers for its field, and one it does not find stops the payment."""
+    asked, out = _asked(plan), []
+    for c in rulelogic.written(rulelogic.fitted(condition, lambda c: asked.get(bare_field(c.get("field"))), True), True)["conditions"]:
+        field = asked.get(bare_field(c.get("field")))
+        if field and c.get("operator", "==") not in [o["value"] for o in formbuilder.operator_options(fieldmap.data_type(field))]:
+            out.append(f"payment condition: the payment step cannot compare \"{field.get('label') or c['field']}\" this way ({c.get('operator', '==')}); use another question, or whether it is answered")
+    return out
 
 
 def required_when_problems(field: dict, where: str) -> list[str]:
@@ -618,6 +640,7 @@ class Build:
     def rule_choice(self, condition: dict, key: str, obj: str) -> dict:
         """A field rule as the Form Builder's choices: its label, AND / OR / custom logic and conditions. A field rule only
         ever shows its field (the plan's hideWhen rows come inverted from writtenform.rows)."""
+        condition = rulelogic.written(rulelogic.fitted(condition, self.reads))
         types = self.field_types()
         conditions = []
         for row in writtenform.rows(condition, lambda name: self.names.field(obj, name)):
@@ -627,6 +650,10 @@ class Build:
             conditions.append(entry)
         return {"key": key, "label": condition["label"], "type": writtenform.rule_type(condition),
                 **({"custom": condition["custom"]} if condition.get("custom") else {}), "conditions": conditions}
+
+    def reads(self, condition: dict) -> dict | None:
+        """The question a condition reads, while every question on that field asks it alike: how it saves its answer is how the rule has to ask."""
+        return _asked(self.plan).get(bare_field(condition.get("field")))
 
     def field_types(self) -> dict:
         """Every planned field's data type, by its bare name: a rule may read a field on another page."""
@@ -873,10 +900,10 @@ class Build:
             record[N + "FormConfigJSON__c"] = self.form_json(obj, root)
         return record
 
-    def rule_json(self, condition: dict, default_object: str = "Form_Submission__c") -> str:
+    def rule_json(self, condition: dict, default_object: str = "Form_Submission__c", payment: bool = False) -> str:
         """A page, section or payment rule, in the shape the package evaluates."""
         obj = ns_object(condition.get("object") or default_object)
-        rule = writtenform.record_rule(condition, obj, lambda name: self.names.field(obj, name))
+        rule = writtenform.record_rule(rulelogic.fitted(condition, self.reads, payment), obj, lambda name: self.names.field(obj, name), payment)
         return shortform.packed(rule) if self.chat else json.dumps(rule)
 
 
@@ -1131,7 +1158,9 @@ def plan_problems(plan: dict, edition: str, mode: str = "metadata", pending: fro
                 problems += check_rule(own, f"{where}, field {field.get('field')}")
                 if field.get("new_field") and bare_field(field.get("field")) in pending or reads_any(own, pending):
                     continue  # the field, or the field its rule reads, is left out until it is deployed, and the rule with it
-                if not (decision in OWNED and built_shape(component, mode) == "metadata"):
+                in_metadata = decision in OWNED and built_shape(component, mode) == "metadata"
+                problems += [f"{where}, field {field.get('field')}: {rulelogic.too_many(own)}"] if in_metadata and rulelogic.too_many(own) else []
+                if not in_metadata:
                     planned["field"] += 1  # a metadata component's rules are deployed by build-form-component, not counted here
             if decision not in REFERENCED + ("extend",) and not section.get("display_text"):
                 for n, inner in enumerate(fieldmap.section_parts(design or {})):
@@ -1139,7 +1168,7 @@ def plan_problems(plan: dict, edition: str, mode: str = "metadata", pending: fro
                 problems += fieldmap.address_problems(design or {}, where)
     payment = plan.get("payment") or {}
     if payment.get("condition"):
-        problems += check_rule(payment["condition"], "payment condition")
+        problems += check_rule(payment["condition"], "payment condition") or payment_rule_problems(plan, payment["condition"])
     prefill_problems, prefill_warnings = check_prefill(plan)
     problems += prefill_problems + formlabels.problems(plan)
     warnings += prefill_warnings
@@ -1528,7 +1557,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         template_fields[N + "Payment_Required__c"] = paymentstep.required(payment) and not run.payment_waits
         if run.payment_waits and mode != "records":  # records mode says it in its follow-ups
             report["warnings"].append(paymentstep.left_off(run.payment_waits))
-        template_fields[N + "Payment_Conditions__c"] = run.rule_json(payment["condition"]) if payment.get("condition") else None
+        template_fields[N + "Payment_Conditions__c"] = run.rule_json(payment["condition"], payment=True) if payment.get("condition") else None
     if plan.get("url_parameters"):
         template_fields[N + "URL_Parameter_Mapping__c"] = json.dumps([{"param": p["param"], "field": names.field(N + "Form_Submission__c", p["field"])}
                                                                        for p in plan["url_parameters"]])
@@ -2518,7 +2547,9 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         kept, same = asbuilt.only_changes(requests, ids, now)
         same = changeknown.looked_at(reader, same)
         if not kept and not facts.get("make") and not run.resuming:
-            return {**asbuilt.nothing(run.form, same, [*chatbuild.stays_line(stay), *chatbuild.becomes_words(texts), *ownheader.before([], run.own_header)]), onlyasked.SO: facts.get(onlyasked.SO) or []}
+            report = {**asbuilt.nothing(run.form, same, [*chatbuild.stays_line(stay), *chatbuild.becomes_words(texts), *ownheader.before([], run.own_header)]), onlyasked.SO: facts.get(onlyasked.SO) or []}
+            return asbuilt.went_on(report, plan, pathlib.Path(settings.get("folder") or ".") / "plan.json", {"org": chatbuild.org_words(facts["organization"], settings.get("connector")), "form": run.form, "namespace_check": facts["check"], "ids": ids, "stay": stay, "as_is": same,
+                                   changelibrary.LISTED: changelibrary.shown(run.form, onlyasked.as_it_will_be(by_page, requests, ids, now), stay)})
         requests, same = (kept, same) if kept else (requests, [])  # one that stopped part way is finished by its own steps, whatever is there already
         again = asbuilt.texts_again(requests, ids, now) if texts["emptied"] or texts["unsaid_emptied"] or texts["unnamed"] else []
         requests = [*unmoved.watch(requests, ids, now, facts["existing"], reader), *componentnow.once_more(plan, reader, requests, by_step), *again, *requests]
@@ -2594,7 +2625,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         requests, ids, kept_for = fromlibrary.requests(plan, facts, requests, run.names.org.library)
     asked = chatbuild.question(ask)  # it says what was refused, when an answer to it was
     return chatbuild.sealed({"build_mode": "records", whichorg.FLAG: True, **({changelibrary.LISTED: changelibrary.shown(run.form, onlyasked.as_it_will_be(by_page, requests, ids, now) if updates else by_page, stay)} if template_id else {}), "ask": asked["text"], "question": asked, **(for_the_builder(asks_new, facts["check"]["namespace"], facts.get("open_to"), make, bool(run.names.org.library)) if tells_who or make else {}), **whole, **kept_for, **planned,
-            "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, **onlyasked.leaves(facts, same), "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "changes": changes[1:-1] if template_id else [], "reused": reused, "learned": found.learned(),
+            "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], **({"as_it_was": was} if (was := renumbered.as_it_was(facts["existing"], requests)) else {}), "stay": stay, "as_is": same, **onlyasked.leaves(facts, same), "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "changes": changes[1:-1] if template_id else [], "reused": reused, "learned": found.learned(),
             "library": library_named_in(plan), "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
             "plan_build": {**ownheader.leaves(run.own_header), **asbuilt.leaves(reader), **changeknown.leaves(reader, plan), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": changeknown.told(reader, formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])]))}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), **({ownheader.KEY: run.own_header} if run.own_header else {}), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,

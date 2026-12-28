@@ -99,7 +99,7 @@ Plain arrays and objects throughout, never `{totalSize, done, records}` wrappers
 |---|---|
 | `QualifiedApiName` | Required; the string sections and fields name in `*__conditionalLogic__c` |
 | `Label` | The rule's purpose in plain words, at most 40 characters ("Show emergency phone"). Form Builder lists rules by it |
-| `*__conditionType__c` | `AND` or `OR`; `CUSTOM` with `*__customLogic__c` such as `(1 OR 2) AND 3` |
+| `*__conditionType__c` | `AND` or `OR`; `CUSTOM` with `*__customLogic__c` such as `AND(1,OR(2,3))` |
 | `*__conditions__r` | Array of conditions |
 
 ### Conditions (`*__conditions__r[]`)
@@ -107,10 +107,10 @@ Plain arrays and objects throughout, never `{totalSize, done, records}` wrappers
 | Key | Purpose |
 |---|---|
 | `QualifiedApiName` | Required, unique (`Show_Emergency_Phone_1`) |
-| `*__position__c` | 1-based order; numbering for `CUSTOM` logic |
+| `*__position__c` | 1-based order; numbering for `CUSTOM` logic. A `CUSTOM` rule with ten or more conditions numbers them from 10 (`component.py build` does): the package finds 1 in 10. Form Builder numbers them from 1 again on a save, and the rule then never holds, so a rule that long is safer on the page section |
 | `*__fieldName__c` | The field the condition reads on the current record; left out when `*__UserValidation__c` is set |
 | `*__UserValidation__c` | Reads the person viewing the form instead of a field. `CustomPermission` is the one most forms need (below). Its other values: `IsGuest`, `LanguageLocaleKey`, `Profile`, `Role`, `DeviceSize`, `IsNew` |
-| `*__operation__c` | `==`, `!=`, `TRUE`, `FALSE`, `BLANK`, `NOTBLANK`, `CONTAINS` (substring), `INCLUDES` (a multi-select holds the value), `<`, `>`, `<=`, `>=` |
+| `*__operation__c` | `==`, `!=`, `TRUE`, `FALSE`, `BLANK`, `NOTBLANK`, `CONTAINS` (substring), `INCLUDES` (a multi-select holds the value), `<`, `>`, `<=`, `>=`. "Does not include" is `INCLUDES` under `NOT(1)` in `*__customLogic__c`: there is no operator for it, and an unknown one is never true |
 | `*__value__c` | The comparison value; left out for `TRUE`, `FALSE`, `BLANK`, `NOTBLANK` |
 
 **A rule on a custom permission.** To show a section or field only to people who hold a custom permission (reviewers, approvers), the condition names no field: `*__UserValidation__c` is `CustomPermission`, `*__value__c` holds the custom permission's API name, and `*__operation__c` is `TRUE` (the viewer has it) or `FALSE` (the viewer lacks it).

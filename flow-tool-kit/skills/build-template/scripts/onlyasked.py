@@ -28,6 +28,7 @@ import chatbuild as cb
 import componentnow
 import formchange
 import onequestion
+import rulelogic
 
 N = cb.N
 FILE = "change-asked.json"  # beside plan.json
@@ -652,6 +653,34 @@ def narrow(requests: list, ids: dict, rows: list, before: dict | None) -> list:
     return out
 
 
+def _rules_right(live, design):
+    """A section's FormConfigJSON__c with the rules of its questions put right, or None when none has to be."""
+    try:
+        outer = _open(live)
+        form, wanted = _open(outer.get("formJsonConfig")), _open(_open(design).get("formJsonConfig"))
+    except Unsure:
+        return None
+    was = _get(form, "conditionalLogic") or []
+    now = rulelogic.put_right(was, _get(wanted, "conditionalLogic") or [])
+    if now == was:
+        return None
+    form[_key(form, "conditionalLogic")] = now
+    return json.dumps({**outer, "formJsonConfig": json.dumps(form, ensure_ascii=False, separators=(",", ":")) if isinstance(outer["formJsonConfig"], str) else form}, ensure_ascii=False)
+
+
+def put_right(sent: list, whole: list, ids: dict, rows: list) -> list:
+    """A rule the org has as designed, in logic the package does not read (a build up to 2.2.118 wrote it so), goes with the change: the question names it (issue 830)."""
+    held, by_step, out = cb.held_rows(rows), {r["step"]: r for r in whole}, []
+    for r in sent:
+        if r["kind"] == "update" and not r.get("fix") and r["step"] in ids:
+            row, full = cb.row_of(held, ids[r["step"]]), by_step[r["step"]]["body"]
+            r = {**r, "body": {**r["body"], **{k: v for k, v in full.items() if k.removeprefix(N) in rulelogic.STORED and rulelogic.mends(row.get(k), v, k)}}}
+            if formchange.FORM in full and (form := _rules_right(r["body"].get(formchange.FORM, row.get(formchange.FORM)), full[formchange.FORM])):
+                r["body"][formchange.FORM] = form
+        out.append(r)
+    return out
+
+
 def requests(build, run, settings: dict, facts: dict, whole: list, ids: dict, rows: list, texts: dict, plan: dict, folder) -> tuple[list, list[str], list[str]]:
     """(what is sent, the question's lines of what is left alone, the records those are on). texts: what the question says it empties, less what is not sent."""
     of = baseline(build, run.asked, run, settings, facts) if getattr(run, "asked", None) else None
@@ -660,7 +689,7 @@ def requests(build, run, settings: dict, facts: dict, whole: list, ids: dict, ro
     was, by_step, its, its_ids = of
     if HELD is None and (parts := _unbuilt(run.asked, its, its_ids, rows, by_step, run, facts["check"]["namespace"])):
         raise Unbuilt(parts, _needs(plan, folder, parts))
-    sent = narrow(whole, ids, rows, was)
+    sent = put_right(narrow(whole, ids, rows, was), whole, ids, rows)
     empties = {f"{cb.title(r)}: its {cb.named_plainly(k)}" for r in sent if r["kind"] == "update" for k, v in r["body"].items() if cb.blank(v)}
     for kind in ("emptied", "unsaid_emptied", "unnamed"):
         texts[kind] = [x for x in texts[kind] if x in empties]

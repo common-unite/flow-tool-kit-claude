@@ -85,4 +85,4 @@ Every rule has the shape form-design writes:
 
 A field's `required_when` has the same shape (`mode` `requiredWhen`): the build writes it as the question's rule with its Display set to Require when conditions are met (`displayType__c` `REQUIRED`), so the question always shows and is required while the rule holds. It stops the build beside a show `condition` on the same question (the package holds one rule per question) or beside `required` true.
 
-Operators: `==`, `!=`, `CONTAINS`, `INCLUDES`, `EXCLUDES`, `<`, `>`, `<=`, `>=`, and `TRUE`, `FALSE`, `BLANK`, `NOTBLANK` (no value). `type` is `AND`, `OR` or `CUSTOM` with `custom` (`"(1 OR 2) AND 3"`). A rule that is only text, names no field, uses another operator, misses a value, or holds a second question in its value stops the build.
+Operators: `==`, `!=`, `CONTAINS`, `INCLUDES`, `EXCLUDES`, `<`, `>`, `<=`, `>=`, and `TRUE`, `FALSE`, `BLANK`, `NOTBLANK` (no value). `type` is `AND`, `OR` or `CUSTOM` with `custom` (`"AND(1,OR(2,3))"`). A rule that is only text, names no field, uses another operator, misses a value, or holds a second question in its value stops the build.
