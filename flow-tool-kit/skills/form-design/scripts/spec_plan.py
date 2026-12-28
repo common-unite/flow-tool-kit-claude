@@ -1133,7 +1133,7 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict, asked: dict | No
     same label and every choice, so nobody is asked about a gap the library already answers (issue 717). A bare `new` is the person's own no to a match, so only a name the org has is used then.
     asked: {object: {field: [the words forms built here asked it in]}}: the same question in another form saves in the same field, whatever that field's label says (issue 770)."""
     words_of = {(_object(o), n): said for o, fs in (asked or {}).items() for n, said in fs.items()}
-    objects = {_object(o): d.get("fields") or {} for o, d in (fields_doc.get("objects") or {}).items()}
+    objects = {_object(o): {n: i for n, i in (d.get("fields") or {}).items() if not fieldmeaning.plumbing(n)} for o, d in (fields_doc.get("objects") or {}).items()}
     used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]
             if not f.get("new_field")}
     out, near = [], []

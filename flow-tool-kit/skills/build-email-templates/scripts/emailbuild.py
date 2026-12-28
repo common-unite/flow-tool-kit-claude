@@ -587,10 +587,10 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
         form = tpl.get("Name") or slug
         emails = plan.get("emails") or {}
         style = resolve_style(plan, kit_style)
-        head = {**kit_head, **(emails.get("letterhead") or {})}
+        head = {**emaillook.organization(plan), **kit_head, **(emails.get("letterhead") or {})}
         assets = {**kit_assets, **(plan.get("assets") or {})}
-        local = [("warning", f"{slug}: the brand kit's {role} is not loaded in this org yet, so the emails show none. Ask me to load it first (brand-kit), "
-                             "and I make them again") for role in ("logo", "banner") if role in (brand.get("images") or {}) and not assets.get(role)]
+        local = [("warning", f"{slug}: the brand kit's {role} is not loaded in this org yet, so the emails show none. Ask me how to load it (brand-kit), "
+                             "and I make them again once it is there") for role in ("logo", "banner") if role in (brand.get("images") or {}) and not assets.get(role)]
         images = {role: asset_url(assets.get(role), org, local, f"{slug}: assets.{role}") for role in ("logo", "banner")}
         local += check_plan_uses(plan, emails)
         local += check_contrast(style, slug)
@@ -685,6 +685,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
         made = plan.get("build") or {}
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,
+                      "anonymous": template_flags(plan)["anonymous"],
                       "guests": buildlist.public_said(plan),  # somebody said that people who are not signed in fill it in, for what they need (chatemail.py).
                       "permission_set": (made.get("chat_permission_set") or {}).get("Name"),
                       "attach_pdf": bool(tpl.get("Attach_PDF_Confirmation__c"))})

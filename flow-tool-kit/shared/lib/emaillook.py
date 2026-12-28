@@ -184,6 +184,14 @@ def body_html(paragraphs: list) -> str:
     return "".join(out)
 
 
+def organization(plan: dict) -> dict:
+    """{"org": the organization's name} as the design has it: the one its brand is for, else the one its library is of. {} when it names none."""
+    intake = plan.get("intake") or {}
+    held = [x if isinstance(x, dict) else {} for x in (intake.get("brand"), intake.get("library"))]
+    name = str(held[0].get("organization") or "").strip() or re.sub(r"\s*component library$", "", str(held[1].get("title") or ""), flags=re.I).strip()
+    return {"org": name} if name and name.casefold() != "your org" else {}
+
+
 def html(email: dict, images: dict, letterhead: dict, style: dict) -> str:
     """The whole email. images: {"logo": url, "banner": url}; a missing image is left out, never drawn with an empty src."""
     button = email.get("button") or {}
@@ -207,22 +215,22 @@ def html(email: dict, images: dict, letterhead: dict, style: dict) -> str:
         f'<a href="mailto:{_html.escape(lh["email"])}" style="color: #ffffff">{_html.escape(lh["email"])}</a>' if lh["email"] else "",
         f'<a href="{_html.escape(lh["site"])}" style="color: #ffffff">{_html.escape(lh["site_label"] or lh["site"])}</a>' if lh["site"] else ""
     ) if x)
+    named = f'<td style="font-family: {heading_font}; font-size: 20px; font-weight: {weight}; color: #ffffff">{_html.escape(lh["org"])}</td>'
+    top = (f'<tr><td style="background: {brand}; padding: 18px 32px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>{logo}{named}</tr></table></td></tr>'
+           ) if logo or lh["org"] else ""  # a band with nothing in it is not drawn, at the top or the bottom (issue 830)
+    foot = (f'<tr><td style="padding: 20px 32px; background: {heading}; font-family: {body_font}; font-size: 14px; line-height: 1.6; '
+            f'color: #ffffff">{_html.escape(lh["tagline"])}{"<br/>" if lh["tagline"] and contact else ""}{contact}</td></tr>') if lh["tagline"] or contact else ""
     return (f'<html><body style="margin: 0; padding: 0; background: {cream}">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: {cream}"><tr>'
             f'<td align="center" style="padding: 24px 12px">'
             f'<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; '
             f'background: #ffffff; border-radius: {corners}; overflow: hidden">'
-            f'<tr><td style="background: {brand}; padding: 18px 32px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>{logo}'
-            f'<td style="font-family: {heading_font}; font-size: 20px; font-weight: {weight}; color: #ffffff">{_html.escape(lh["org"])}</td>'
-            f'</tr></table></td></tr>'
-            f'{banner}'
+            f'{top}{banner}'
             f'<tr><td style="padding: 32px 32px 8px; font-family: {body_font}">'
             f'<h1 style="margin: 0 0 20px; font-family: {heading_font}; font-size: 24px; line-height: 1.3; font-weight: {weight}; '
             f'color: {heading}">{_html.escape(email.get("heading", ""))}</h1>'
             f'{body_html(email.get("body") or [])}</td></tr>{action}'
-            f'<tr><td style="padding: 20px 32px; background: {heading}; font-family: {body_font}; font-size: 14px; line-height: 1.6; '
-            f'color: #ffffff">{_html.escape(lh["tagline"])}{"<br/>" if lh["tagline"] and contact else ""}{contact}</td></tr>'
-            f'</table></td></tr></table></body></html>')
+            f'{foot}</table></td></tr></table></body></html>')
 
 
 def inner_body(markup: str) -> str:

@@ -58,7 +58,7 @@ sys.path.insert(0, str(HERE))
 from formdesign import acrossboxes, asboard, askedfor, boards, checks, colors, consistency, edits, keptbuilt, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import agerule, built, closing, conditions, correcting, editfix, emptybox, fieldfit, firstdraw, forreply, grouprules, hiddenrules, keptasked, original, orgread, pagesplit, pastlimit, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, tocreate, usefield  # noqa: E402  the plan against the source the person gave
+from formdesign import agerule, built, builtchange, closing, conditions, correcting, editfix, emptybox, fieldfit, firstdraw, forreply, grouprules, hiddenrules, keptasked, original, orgread, pagesplit, pastlimit, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, tocreate, usefield  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -310,6 +310,7 @@ def run(argv, accepted: publish.Accepted) -> int:
     ap.add_argument("--keep-fields", action="store_true", help="build-template's redraw: no question moves to another field (the field ladder is a "
                                                                 "design step, and the fields may exist already)")
     ap.add_argument("--as-built", action="store_true", help="a change of a form that is in the org: what the edits do not name stays as it was, whatever the rules make of it")
+    ap.add_argument("--canvas-only", metavar="LINK", help="the form is in the org, and they want this on its canvas only, whose link this is: the form is left alone, and the reply says that it does not have it yet")
     ap.add_argument("--not-published", action="store_true", help="the calls of this draw are given to nobody: what the canvas holds stays recorded as it is")
     ap.add_argument("--published", metavar="all|N", help="the publish calls the last draw printed went through: all, or the first N. "
                                                          "Recorded first, so this draw sends only what changed since")
@@ -377,6 +378,9 @@ def run(argv, accepted: publish.Accepted) -> int:
             unwritten.append(path)
             print(f"{path}: {short} section(s) written out from the catalog")
     out = pathlib.Path(args.out).resolve() if args.out else paths[0].parent / "design"
+    if "://" in (args.canvas_only or "") and not plans[0][1].get("canvas_url"):
+        plans[0][1]["canvas_url"] = args.canvas_only
+        unwritten.append(paths[0])
     canvas_url = plans[0][1].get("canvas_url")
     if args.mode == "chat" and not args.check:
         if any("ledger" in plan and not drawn_before[p] for p, plan in plans):
@@ -411,6 +415,9 @@ def run(argv, accepted: publish.Accepted) -> int:
             if args.edits == "-" or pathlib.Path(args.edits).resolve() != old:
                 old.unlink(missing_ok=True)  # an earlier run's: the only one there is this run's
             before_edits = copy.deepcopy(plans[0][1])
+            if args.mode == "chat" and not args.not_published and not args.canvas_only and closing.in_org(before_edits) and builtchange.is_change(given):  # changeform.py's own draw is given to nobody before the yes
+                print(builtchange.stop(paths[0], given, args.their_words))
+                return 0
             given = changes_of.native(before_edits, given, paths[0].parent)  # a move and a new question, each one line of the list (issue 828)
             reading = False
             parts = askedfor.only_parts(before_edits, given)
@@ -428,6 +435,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             if reading:  # the list says nothing this plan can take: how one is written, so nobody looks for it in the source (issue 828)
                 print(changes_of.shapes(f"python3 {HERE}/draw_plan.py {shlex.quote(str(paths[0]))} --list"))
             return 1
+        changed = builtchange.what_changed(before_edits, edited) if args.canvas_only else []  # before the run settles what goes with it
         plans = [(paths[0], edited)]
         unwritten.append(paths[0])
         print(f"{paths[0]}: {len(lines)} edit(s) applied")
@@ -558,6 +566,8 @@ def run(argv, accepted: publish.Accepted) -> int:
         print("All plans pass.")
         return 0
 
+    if args.canvas_only and args.edits:
+        builtchange.the_change(paths[0], changed)
     accepted.hold(out, [path.parent / "field-audit.csv" for path, _ in plans])
     out.mkdir(parents=True, exist_ok=True)
     ds = (config.get("design_systems") or {}).get("forms") or {}
@@ -664,7 +674,7 @@ def run(argv, accepted: publish.Accepted) -> int:
     else:
         print("review.html not written: " + NO_KIT)
     print(f"{len(everything)} artboards in {out / 'project'}; tallest {max(b['h'] for b in everything)}px; {result['extent']}")
-    finished = talk and args.mode == "chat" and all("ledger" in plan for _, plan, _ in real)  # its reply is printed whole
+    finished = talk and args.mode == "chat" and (bool(args.canvas_only) or all("ledger" in plan for _, plan, _ in real))  # its reply is printed whole
     unsettled = False
     asked: dict = {}  # per form, everything this draw could ask: the reply asks one (closing.py)
     for slug, plan, base in real if talk else []:
@@ -721,6 +731,7 @@ def run(argv, accepted: publish.Accepted) -> int:
         named = [(buildlist.visible_title(plan) or slug, asked[slug]) for slug, plan, _ in real]
         to_build = [name for (name, _), (_, plan, _) in zip(named, real) if not closing.in_org(plan) and not (plan.get("intake") or {}).get("design_only")]
         closing_out += [closing.Line(closing.STATED, x, x.partition(": ")[0] + ", each with its own question before it is built.", closing.MAY) for x in closing.each_its_own(to_build)]
+        closing_out += [closing.Line(closing.BUILD_SAID, closing.NOT_ON_IT)] if args.canvas_only and not to_build else []
         closing_out += closing.lines(closing.together(named), built=not to_build)  # one question for the whole reply, whatever number of forms
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
@@ -755,12 +766,12 @@ def run(argv, accepted: publish.Accepted) -> int:
           "never open or look for this file")
     # The pictures come after the publish calls, onto the canvas they made: one upload call, one copy call, then their urls
     # recorded (a progressive first canvas brings them with its last batch)
-    picture_calls = publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode)) if talk and not (first and args.record_blobs) else []  # refused once: not asked again before the reply
+    picture_calls = publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args)) if talk and not (first and args.record_blobs) else []  # refused once: not asked again before the reply
     # Their logo and photo are on the canvas from its first publish
     if args.mode == "chat" and first and not step and args.record_blobs is None and args.org_rows is None and (pics["copy"] or pics["upload"]):
         print(PICTURES_FIRST + ": make the canvas, then the PICTURES calls, then the last command, which draws the form with them and prints the publish calls. "
               "A picture that is refused is left out of that command ('{}' with none), and its place is drawn. What a Round line above names is fixed in that same command, with --edits -.")
-        print("\n".join(publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode, sent=False))))
+        print("\n".join(publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args, sent=False))))
         return 0
     if picture_calls:
         picture_calls.insert(0, f"{len(pics['upload']) + len(pics['copy'])} picture(s) to bring onto the canvas after the publish calls "
@@ -771,7 +782,10 @@ def run(argv, accepted: publish.Accepted) -> int:
         if finished:
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"
             before = replycheck.stood(out) if args.edits or args.use_field or args.answered else None  # None: no first reply was READY, so it is said whole
+            if args.canvas_only:  # a form they know, and one change of it: what changed, and nothing else to decide (issue 830)
+                before, closing_out = before or set(), [x for x in closing_out if x.startswith(closing.BUILD_SAID)]
             again = [x for _, plan, _ in real for x in pastlimit.again(plan, pastlimit.early(before_edits, plan, controls()))] if args.edits else []
+            again += builtchange.the_change(plans[0][0]) if args.canvas_only else []
             # "Updated" is said of a board these calls bring to the canvas, and of nothing else (issue 785)
             same = before is not None and not any(str(name).endswith(".dc.html") for batch in batches["batches"] for name in batch)
             first_line = f"{opening(triples, before is not None, same)}{'' if before is not None else ' ' + siblings.version_line()}"
@@ -779,6 +793,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             whole, closing_out = closing.stands(closing_out, first_line, link), closing.reply(closing_out, first_line, link, before, again, same, resync)
             applied = args.use_field or args.edits and (not same or edits.apply(before_edits, given)[0] != before_edits)
             nothing = before is not None and not applied and not replycheck.news(closing_out, before) and not replycheck.owed(out)
+            closing_out = [closing.REPLY if args.canvas_only and x == closing.CHANGE else x for x in closing_out]  # it says what changed itself
             replycheck.keep(out, closing_out, whole, unsettled, nothing)
             closing_out[:0] = [replycheck.how(out, f"python3 {HERE}/reply_check.py {out}")]
             if unsettled:
@@ -806,9 +821,11 @@ def run(argv, accepted: publish.Accepted) -> int:
             for line in (later if talk else []) + progress.say(step, paths[0], canvas_url, closing_out):
                 print(line)
             return 0
-        if first and batches["batches"]:  # a whole first draw publishes now; its instruction is the last line (issue 368)
+        if first and batches["batches"] and not args.canvas_only:  # a whole first draw publishes now; its instruction is the last line (issue 368)
             print(FIRST_CANVAS)
-        if finished:
+        if args.canvas_only:
+            print(builtchange.later(paths[0]))
+        elif finished:
             print(f"All sections drawn ({len(progress.sections(plans[0][1]))}). Then the component library check, never an org query first.")
         elif talk and not (first and batches["batches"]):  # a whole redraw: its closing lines, then the link, last
             closing_out.append(f"{progress.LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
@@ -847,9 +864,9 @@ def owed_stop(reply: list, command: str) -> str:
                       "THEY HAVE NOT WRITTEN SINCE: the change waits for them. Check and send this reply now, with one line of yours that offers it:", *reply])
 
 
-def record_command(paths: list, mode: str, sent: bool = True) -> str:
+def record_command(paths: list, args, sent: bool = True) -> str:
     """The draw that records the pictures' urls and shows them: only the boards with a picture change."""
-    return f"python3 {HERE}/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''} --record-blobs"
+    return f"python3 {HERE}/draw_plan.py {' '.join(str(p) for p in paths)} --mode {args.mode}{' --as-built --canvas-only ' + shlex.quote(args.canvas_only) if args.canvas_only else ''}{' --published all' if sent else ''} --record-blobs"
 
 
 def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:

@@ -88,6 +88,11 @@ def begin(plan: pathlib.Path, before: dict, cs) -> None:
             return keep(plan, mine, state, plans)
 
 
+def behind(plan: str | None) -> bool:
+    """Whether the design has a change that its canvas does not show yet: of a form that is there, or of one whose first build stopped part way and was put right (issue 830)."""
+    return bool(plan) and (pathlib.Path(plan).parent / BEFORE).is_file()
+
+
 def forget(plan: pathlib.Path) -> None:
     """Another canvas from here on: nothing that is known of the one before is of it."""
     for folder in (KEPT, NOW):

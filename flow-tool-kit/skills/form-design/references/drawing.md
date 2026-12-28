@@ -45,7 +45,7 @@ They cover the copy (the confirmation, page descriptions, subtitles, buttons, pl
 
 Fix them in one run. `--edits` takes a JSON list from a file, or from the command's input with `-`, and applies all of it or nothing:
 
-- An edit is `{"at": path, "set": value}`, `{"at": path, "append": value}` or `{"at": path, "remove": true}`.
+- An edit is `{"at": path, "set": value}`, `{"at": path, "append": value}` or `{"at": path, "remove": true}`. A move, a new question and a new page have a line of their own, which every draw prints under `CHANGES`.
 - A path counts from 0 (the error's "page 1, section 5" is `pages[0].sections[4]`), names a list item by a key (`fields[source_id=q12]`), or starts at a question's source id (`field[q12].required`).
 
 Some warnings need your judgement:

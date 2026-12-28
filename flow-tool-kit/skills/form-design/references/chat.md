@@ -89,7 +89,9 @@ When a brand kit arrives after the form was drawn, or a pick in it changes, the 
 
 ## A canvas link in a new chat
 
-The person pastes a canvas link, or names a canvas or a form, and asks for a redraw or the build. **Named without a link, it is found among this account's canvases by the form's name, never in the org.** A form that is in the org already: the next section.
+The person pastes a canvas link, or names a canvas or a form, and asks for a redraw or the build. **Named without a link, it is found among this account's canvases by the form's name, never in the org.**
+
+**When the form is in the org already, step 2 says so and prints one command, `changeform.py` with this canvas's files in it. That is the whole change:** one question, one yes, the form, then this same canvas. Nothing is drawn with `draw_plan.py` and nothing is written before it.
 
 1. **Read its `project/ftk-settings.json` and `project/plan.json` by their paths, in one step**, and save each exactly as it came into `_canvas/`, one file for each read. A canvas of several forms has no `project/plan.json`: the run names the files to read.
 2. **`python3 scripts/canvas_state.py read _canvas`** checks them and writes `_forms/<slug>/plan.json` and `flow-tool-kit.json`:
@@ -98,13 +100,13 @@ The person pastes a canvas link, or names a canvas or a form, and asks for a red
    - Exit 3: read the files it names, save them, and run it again.
    - Exit 4: a plan the person attached differs from the canvas's. Ask which to keep (the canvas's: run it again with `--use-canvas`).
 3. **A `flow-tool-kit.json` the person attached** or their claude.ai Project holds is merged, the newer answers winning. Tell them when the run printed that it chose. The connector is never in the canvas: with more than one on, ask which.
-4. **Open the reply with the line it prints,** with the plugin's version line under it when this is the conversation's first reply. Then do what was asked: `draw_plan.py` on the restored plan publishes to the same canvas.
+4. **Open the reply with the line it prints,** with the plugin's version line under it when this is the conversation's first reply. Then do what was asked, by the step it prints: for a form that is not built yet, `draw_plan.py` on the restored plan, which publishes to the same canvas.
 
 **Before the first edit,** read [chat-rules.md](chat-rules.md).
 
 ## A change to a form that is in the org
 
-**A change to a form that is in the org already goes one way, however small** (one label, a required switch, a button's words), in two commands to its question, with no read of the org before them. List the account's artifacts once, read the two files of each design canvas of that name (`project/ftk-settings.json`, `project/plan.json`) in one message, then:
+**A change to a form that is in the org already goes one way, however small** (one label, a required switch, a button's words), by `changeform.py`: two commands to its question, with no read of the org before them, and after the yes the form, then its canvas. With the canvas's files read in this chat, run the command `canvas_state.py read` printed. With none, list the account's artifacts once, read the two files of each design canvas of that name (`project/ftk-settings.json`, `project/plan.json`) in one message, then:
 
 ```bash
 python3 ../build-template/scripts/changeform.py --form "<the form's name, in their words>" --edits - <<'EDITS'
@@ -124,5 +126,6 @@ EDITS
 - **A form this chat has already** needs no canvas lines.
 - **What it prints for the person is given whole, line by line**, and the reply says what changed first.
 - **The canvas follows in the same turn as the change**, with the calls it prints: never ask whether to update it, and publish nothing before the change is in the org unless they ask to see it.
+- **A part they do not want**, or a repair the question lists that they leave for now: `changeform.py <plan> --without "<its name>"` asks again without it. Never by sending one of the requests alone.
 - **Never update the Form Template, a page or a section with a call of your own.** When a check refuses the value, say in one line what it takes and ask which; never write the value past the check.
 - **"Leave that for now", of a placeholder or a suggestion, is a full answer:** never ask about it again in this chat.

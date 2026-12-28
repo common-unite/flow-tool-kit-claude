@@ -17,6 +17,7 @@ import re
 
 import changeanswers
 import changefind
+import pageedits  # the shared folder is on the path through changefind
 
 ToFix = changeanswers.ToFix
 LINES = ("canvas", "settings", "plan", "edit")
@@ -26,13 +27,25 @@ SETS = {"question": {"label": "label", "required": "required", "options": "optio
         "page": {"name": "Page_Label__c", "button": "Button_Label__c", "description": "Description__c"},
         "form": {"button": "Submit_Button_Label__c", "thank_you": "Confirmation_Page_Message__c", "subtitle": "Form_Template_Subtitle__c"}}
 ROWS = {"Enable_Delete_Action__c": "remove", "Enable_New_Action__c": "add"}
+TYPES = 'text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...]'
 SHAPE = """edit {"question": "<its label>", "label": "<new words>"}     (or "required": true or false, "options": [...], "help": "...")
 edit {"question": "<its label>", "after": "<the question it goes right after>"}     (a move; "after": null puts it first in its section)
 edit {"section": "<its title>", "add": {"label": "Date of birth", "type": "date", "after": "Email", "required": false}}     (a new question: its field, control and place in the submission are worked out here;
-     "type": text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...], left out when they named none: a field that is there already has them)
+     "type": <TYPES>, left out when they named none: a field that is there already has them)
+<PAGES>
 edit {"question": "Signature", "as_drawn": true}     (a signature, picture or file question that is a plain text box on the live form gets its own box: a signature is drawn by hand)
 edit {"section": "<its title>", "remove_rows": true}     (or "add_rows"; false takes it away: whether people can remove or add a row of a repeating section)
-edit {"section": "<its title>", "title": "..."}     edit {"page": "<its name>", "name": "..."}     edit {"form": true, "button": "..."}"""
+edit {"section": "<its title>", "to_page": "<a page>"}     (a section moves to the end of that page; or "after": "<the section it goes right after>")
+edit {"section": "<its title>", "title": "..."}     edit {"page": "<its name>", "name": "..."}     edit {"form": true, "button": "..."}""".replace("<TYPES>", TYPES).replace("<PAGES>", pageedits.shapes("edit "))
+
+
+def shape_for(edit) -> str:
+    """The lines there are for what an edit tried: for a whole page, a question, a section or the form; else all of them."""
+    if pageedits.tried(edit):
+        return pageedits.shapes("edit ", TYPES) + '\nedit {"page": "<its name>", "name": "..."}'
+    kind = next((k for k in SETS if isinstance(edit, dict) and k in edit), None)
+    lines = [x for x in SHAPE.split("\n") if kind and f'{{"{kind}":' in x or kind == "section" and x.startswith("     ")]
+    return "\n".join(lines) or SHAPE
 
 
 def given(text: str, into: pathlib.Path, canvas_state) -> tuple[list, list]:
@@ -64,8 +77,8 @@ def given(text: str, into: pathlib.Path, canvas_state) -> tuple[list, list]:
 def shaped(edits: list, before: int = 0) -> list:
     """The edits, when each is one. What is none may be anything, an answer of the org too, and is never said back."""
     for n, one in enumerate(edits, before + 1):
-        if not isinstance(one, dict) or not ("at" in one or any(k in one for k in SETS)):
-            raise ToFix(f"Edit {n} is no edit of these shapes, or of an address of the form ({{\"at\": ..., \"set\": ...}}):\n{SHAPE}")
+        if not isinstance(one, dict) or not ("at" in one or pageedits.is_one(one) or any(k in one for k in SETS)):
+            raise ToFix(f"Edit {n} is no edit of these shapes, or of an address of the form ({{\"at\": ..., \"set\": ...}}):\n{shape_for(one)}")
     return edits
 
 
@@ -151,7 +164,7 @@ def _moved(plan: dict, edits: list) -> tuple[dict, list, list]:
                      if _same(field.get("label"), name) and (not edit.get("in") or name != edit["question"] or set(changefind.words(edit["in"])) <= set(changefind.words(str(section.get("Header_Title__c") or section.get("Title__c")))))]
             if len(found) != 1:
                 there = [x for x in _parts(now) if x[0] == "question"]
-                raise ToFix(f"{len(found) or 'No'} question{'' if len(found) == 1 else 's'} called \"{name}\"" + (
+                raise ToFix(f"{len(found) or 'No'} question{'s' if len(found) > 1 else ''} called \"{name}\"" + (
                     ": " + "; ".join(f"one in {x[2]}" for x in there if _same(x[1], name)) + ". Ask which they mean, unless their words say it; then give its fields in their new order, by the section's address below"
                     if found else _closest(there, "question", str(name))))
             where.append(found[0])
@@ -170,18 +183,62 @@ def _moved(plan: dict, edits: list) -> tuple[dict, list, list]:
     return now, [{"at": f"pages[{p}].sections[{s}].fields", "set": copy.deepcopy(now["pages"][p]["sections"][s]["fields"])} for p, s in dict.fromkeys(touched)], rest
 
 
+def _section_moves(plan: dict, edit: dict) -> dict:
+    """A section that goes to another page, or after another section, as the design takes a move."""
+    def the_one(kind: str, name) -> str:
+        there = [x for x in _parts(plan) if x[0] == kind]
+        found = [x for x in there if x[3] == name or _same(x[1], name)]
+        if len(found) != 1:
+            raise ToFix(f"{len(found) or 'No'} {kind}{'s' if len(found) > 1 else ''} called \"{name}\"" + (": " + "; ".join(f"{x[3]}{f' on {x[2]}' if x[2] else ''}" for x in found) + ". Give the one they mean by that address" if found else _closest(there, kind, str(name))))
+        return found[0][3]
+    at = the_one("section", edit["section"])
+    if edit.get("after"):
+        return {"at": at, "after": the_one("section", edit["after"])}
+    page = the_one("page", edit["to_page"]) if "to_page" in edit else at.partition(".")[0]
+    its = len(plan["pages"][int(re.search(r"\d+", page)[0])].get("sections") or [])
+    return {"at": at, "after": f"{page}.sections[{its - 1}]" if its and "to_page" in edit else page}
+
+
+def later(edit: dict) -> bool:
+    """A line that new_question.py works out, after every setting that is changed: a new question, a new page, or a page that moves."""
+    return "add" in edit or pageedits.is_one(edit)
+
+
+def loose(page) -> bool:
+    """A page put in by hand whose questions are only words, with no field and no control."""
+    return isinstance(page, dict) and not all(isinstance(f, dict) and f.get("control") for s in page.get("sections") or [{}] for f in (s.get("fields") if isinstance(s, dict) else None) or [None])
+
+
 def addressed(plan: dict, edits: list) -> list:
     """The same edits, each at its address in the plan. One that names nothing on the form, or two things, is said with what there is."""
     plan, out, edits = _moved(plan, edits)
-    wrong = []
+    wrong, goes = [], []
     for n, edit in enumerate(edits, 1):
+        if pageedits.is_one(edit):
+            try:
+                pageedits.check(plan, edit)
+            except pageedits.Wrong as error:
+                wrong.append(f"Edit {n}: {error}")
+            out.append(edit)
+            continue
+        if isinstance(edit, dict) and "section" in edit and set(edit) & {"to_page", "after"} and "add" not in edit:
+            try:
+                goes.append(_section_moves(plan, edit))
+            except ToFix as error:
+                wrong.append(f"Edit {n}: {error}")
+            edit = {k: v for k, v in edit.items() if k not in ("to_page", "after")}
+            if not set(edit) - {"section", "in"}:
+                continue
+        if pageedits.tried(edit) and (set(edit) - {"at", "set", "append", "remove", "after", "add", "show_when", *SETS, *SETS["page"]} or loose(edit.get("append"))):
+            wrong.append(f"Edit {n}: a page is added or moved like this:\n{shape_for(edit)}")
+            continue
         if isinstance(edit, dict) and "at" in edit:
             out.append({"section": edit["at"], "add": edit["add"]} if "add" in edit else edit)
             continue
         kind = next((k for k in SETS if isinstance(edit, dict) and k in edit), None)
         sets = {k: v for k, v in edit.items() if k not in (kind, "in")} if kind else {}
         if not sets or set(sets) - {*SETS[kind], *(("add",) if kind == "section" else ())}:
-            wrong.append(f"Edit {n} is no edit of these shapes, or of an address below:\n{SHAPE}")
+            wrong.append(f"Edit {n} is no edit of these shapes, or of an address below:\n{shape_for(edit)}")
             continue
         if "as_drawn" in sets and sets["as_drawn"] is not True:
             wrong.append(f'Edit {n}: "as_drawn" is only ever true')
@@ -192,7 +249,7 @@ def addressed(plan: dict, edits: list) -> list:
         there = [x for x in _parts(plan) if x[0] == kind and (not edit.get("in") or set(changefind.words(edit["in"])) <= set(changefind.words(x[2])))]
         found = [x for x in there if x[3] == edit[kind]] or [x for x in there if _same(x[1], edit[kind])]  # by its address, or by its name
         if len(found) != 1:
-            wrong.append(f"{len(found) or 'No'} {kind}{'' if len(found) == 1 else 's'} called \"{edit[kind]}\"" + (
+            wrong.append(f"{len(found) or 'No'} {kind}{'s' if len(found) > 1 else ''} called \"{edit[kind]}\"" + (
                 ": " + "; ".join(f"one in {x[2]}, {x[3]}" for x in found) + ". Ask which they mean, unless their words say it; then add \"in\": \"<its section>\" to the edit" if found else _closest(there, kind, edit[kind])))
             continue
         _, _, _, at, there = found[0]
@@ -206,7 +263,7 @@ def addressed(plan: dict, edits: list) -> list:
             out.append({"at": f"{at}.{key}", "set": v})
     if wrong:
         raise ToFix("\n".join(wrong))
-    return out
+    return [*(x for x in out if not later(x)), *goes, *filter(later, out)]  # an address counts sections, so none moves before the rest is said of it
 
 
 # ---------------------------------------------------------------- what is so already

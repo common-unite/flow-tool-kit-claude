@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 import repeating
+import rulelogic
 
 MOST = 99  # the Repeater's own most: "as many as they need"
 _ROWS = re.compile(r"^(?P<title>.+?) is a Repeater: each row asks every question on the page, .*?; a Table would show")
@@ -73,8 +74,9 @@ def rows(plan: dict) -> list[str]:
 
 
 def built(plan: dict) -> None:
-    """A built form's plan says what was built."""
+    """A built form's plan says what was built, and that its rules were written in the way the package reads."""
     rows(plan)
+    plan.setdefault("build", {})[rulelogic.FITS] = True
     ledger = plan.get("ledger")
     if not isinstance(ledger, dict) or not isinstance(ledger.get("sections"), list):
         return

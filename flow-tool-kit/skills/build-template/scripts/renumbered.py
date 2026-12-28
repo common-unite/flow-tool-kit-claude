@@ -77,6 +77,28 @@ def saved_again(state: dict, was: dict) -> dict:
     return {i: form[i][2] for i in out if i in form}
 
 
+def places(state: dict, obj: str, moved: list) -> list[tuple]:
+    """[(a step, its number, what it is)]: these, which are out of their place, and each beside them, all to be written in one call. Written alone, one would have the number of another until the package
+    numbers them, and it goes before that one. What is on the form and not in the design goes after the rest."""
+    ids, was = state["ids"], {i: x for i, x in (state.get("as_it_was") or {}).items() if x["object"] == obj}
+    sent = [r for r in state["requests"] if r.get("object") == obj and r["kind"] != "read" and r["step"] in state["done"]]
+    of = {short(ids.get(r["step"]) if r["kind"] == "create" else cb.target_id(state, r)): r for r in sent}
+    on = lambda i: was[i]["on"] if i in was else short(cb.fill(of[i]["body"], ids).get(PAGE_OF)) if obj == cb.SECTION else FORM  # noqa: E731
+    mine = {i for i, r in of.items() if r["step"] in moved}
+    out, past, stay = [], len(was) + len(of), {short(x.get("id")) for x in state.get("stay") or []}
+    for i in [*of, *(i for i in was if i not in of)]:
+        if i not in mine and on(i) not in {on(m) for m in mine}:
+            continue
+        place = cb.fill(of[i]["body"], ids).get(PLACE) if i in of else past + len(out) if i in stay else None
+        place = was[i]["row"].get(PLACE) if place is None and i in was else place
+        if place is None:
+            continue
+        step = of[i]["step"] if i in of else f"{cb.LEVELS[obj]}:beside:{i}"
+        ids.setdefault(step, was[i]["row"]["Id"] if i in was else ids.get(step))
+        out.append((step, place, cb.title(of[i]) if i in of else f"The {cb.LEVELS[obj]} beside it"))
+    return out
+
+
 def came_with(state: dict, added: set, found: list) -> set:
     """Of these new sections, the one the package puts on each page this change made, before it is looked up."""
     if "sections/made" in state["done"]:

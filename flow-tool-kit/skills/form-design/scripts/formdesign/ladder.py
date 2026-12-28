@@ -151,7 +151,7 @@ def is_choice(question: dict, first: dict, drop: dict, box: dict) -> bool:
 
 
 def field_name(label: str) -> str:
-    return (apiname.make(label, "Q", 37) if apiname.words(label) else "Choices") + "__c"
+    return (fm.answer_name(apiname.make(label, "Q", 37)) if apiname.words(label) else "Choices") + "__c"
 
 
 def merge_runs(plan: dict, ch: list) -> None:

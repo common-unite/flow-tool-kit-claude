@@ -64,10 +64,12 @@ def later(state: dict) -> str:
     return (f"If they ask for it later: {anew(state)}" if str(state.get("change")).startswith("email") else "If they ask for it later, chatbuild.py resume reads what is there and asks anew.")
 
 
-def next_step(state: dict) -> str:
+def next_step(state: dict, words: str = "") -> str:
     """What the chat does with an answer that is no plain yes: which of these it is, the chat reads. The question that is open now is the one that was asked, with one line above it."""
     asked = state["question"]
     ways = [f"{what}: {again(state)} {option}, and ask the question it prints." for what, option in (OFFERS[x] for x in asked.get("offers") or [])]
+    if "to_leave_a_part_out" in state and (part := __import__("onlyasked").meant(state, words)):
+        ways.append(f"They want it without a part of it: python3 {shlex.join([str(HERE / 'changeform.py'), str(state['plan'])])} --without {part}, and ask the question it prints.")
     ways += [f"It asks for more than the question names, or for something else: that is a new ask. {anew(state)}",
              f"Anything else: ask the question below, word for word, and end the turn. Their next message, whole, is the answer (--question {asked['id']})."]
     return "Nothing of this answer is a yes, and nothing is sent.\n" + "\n".join(f"{n}. {x}" for n, x in enumerate(ways, 1)) + f"\n{asked['text']}"

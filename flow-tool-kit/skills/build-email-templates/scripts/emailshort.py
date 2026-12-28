@@ -46,21 +46,21 @@ def changes(lines: list[str]):
     return say
 
 
-def goes(what: list[str], lead: str):
-    """What an email says today and will not say any more. Its subject is said beside the new one."""
+def goes(what: list[str], lead: str, gone: str = "This goes"):
+    """What an email says today and will not say any more. Its subject is said beside the new one. That a new one takes its place is said once, with the form (`uses`)."""
     texts = [_brief(QUOTED.sub(r"\1", x.strip()), 6) for x in what if not x.strip().startswith("In the subject:")]
     if not texts:
         return lead
 
     def say(n: int) -> str:
         import onequestion
-        return f"{lead} This goes: {onequestion.listed([f'{chr(34)}{x}{chr(34)}' for x in texts], n)}."
+        return f"{lead} {gone}: {onequestion.listed([f'{chr(34)}{x}{chr(34)}' for x in texts], n)}.".strip()
     return say
 
 
 class Said:
     def __init__(self, form: str):
-        self.form, self.says, self.todo, self.forms, self.beside, self.live = form, [], [], [], [], False
+        self.form, self.says, self.todo, self.forms, self.beside, self.live, self.unsent = form, [], [], [], [], False, False
 
     def of(self, form: str) -> str:
         """Which form, where there are several: the first line names the one."""
@@ -124,6 +124,7 @@ class Said:
 
     def dark(self, why: str) -> None:
         """Why nobody gets it yet: it is said before the yes, whatever else there is (issue 826)."""
+        self.unsent = True
         self.add(0, why)
 
     def greets_nobody(self, line: str) -> None:
@@ -158,13 +159,11 @@ class Said:
         import onequestion
         place = org.words.split(", through ")[0].split(" (")[0]
         lead = f"{onequestion.LEAD[2] if change or verb in ('change', 'name') else MAKE}{self.form} in {place}:"
-        says = [*self.says, (1, "No email is sent by this."), *((0, x) for x in production if "(production)" in org.words)]
+        says = [*self.says, *([] if self.unsent and len(names) == 1 else [(1, "No email is sent by this.")]), *((0, x) for x in production if "(production)" in org.words)]
         return org.cb.question(onequestion.put(says, verb, what, org.words, of=("email", "emails", "template", "email template", "email templates", *(("changes",) if verb in ("make", "change") else ())), names=names, lead=lead, most=6))  # ten lines with the preview above it
 
 
 LIVE = "Real people get it at once, as this form sends it already."
-NO_CONTACT = "Nobody gets the confirmation yet. It is sent to a contact in your org, and this form saves nobody as a contact. Ask me to set that up."
-MAKE_CONTACTS = "Nobody gets the confirmation until the form saves each person as a contact in your org. Ask me to set that up."
 SWITCHED_OFF = "Nobody gets the {} until you turn on its sending: I say how after this."
 TURN_ON = "Turn on the sending of the {} on the form. Say \"details\" for where."
 PARTS = {"Subject": "subject", "HtmlValue": "text", "Body": "plain-text copy", "IsActive": "being active"}

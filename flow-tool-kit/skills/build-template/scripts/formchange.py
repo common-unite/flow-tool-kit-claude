@@ -23,6 +23,8 @@ import fieldmeaning  # the shared folder is on the path: chatbuild puts it there
 import recordcomponents
 import reusedcomponent
 import rulelogic
+import samepage
+import settingwords
 import shortform
 from sforg import BuildError
 
@@ -46,8 +48,7 @@ FEW = 6  # of a new question's choices, or of a new section's questions said wit
 OWN_WORDS = ("customLabelLong", "customLabel", "Label")
 WHEN_MISSING = {"widthLarge": "12"}  # what the package draws when a form does not say it, and a build always says
 OWN_BOX = {"signaturePad": "it becomes a box people sign by hand", "imageUpload": "it becomes a box for a picture", "fileUpload": "it becomes a box for files"}
-WORDS = {"FormConfigJSON": "questions", "Style_Overrides": "colors and styles", "Conditional_Logic": "rule for when it shows", "FormQualifiedApiName": "form component",
-         "FormQualifiedApiName_Header": "banner component", "Header_Icon_Name": "icon", "IsActive": "active setting", "Details": "text"}
+WORDS = {"FormConfigJSON": "questions"}
 
 
 # ---------------------------------------------------------------- a section's own form
@@ -218,7 +219,7 @@ def _none(value) -> bool:
 def _said(value) -> str:
     if isinstance(value, str) and cb.RECORD_ID.match(value) and re.search(r"\d", value):
         return "a record of your org"  # never an Id
-    return "nothing" if _none(value) else "yes" if value is True else "no" if value is False else f"{value:g}" if isinstance(value, (int, float)) else f'"{_words(value)}"'
+    return "nothing" if _none(value) else "yes" if value is True else "no" if value is False else f"{value:g}" if isinstance(value, (int, float)) else settingwords.in_words(_words(value))
 
 
 def from_to(name: str, was, now) -> str:
@@ -285,6 +286,8 @@ def _question_changes(was: dict, now: dict, was_rules: dict, now_rules: dict, ma
         if key in NO_NEWS or key == "fieldName" or key in OWN_WORDS:  # its field is said by the caller, its words above
             continue
         a, b = (q.get(key, WHEN_MISSING.get(key)) for q in (old, new))
+        if key == "helpTextDisplay" and any(old.get(x) != new.get(x) for x in ("helpText", "helpTextLong")):  # it comes and goes with the help text itself
+            continue
         if key == "conditionalLogic":
             a, b = (_plain(rules.get(str(x)), made) if x else None for x, rules in ((a, was_rules), (b, now_rules)))
             out += [] if a == b else [rulelogic.mended()] if rulelogic.mends(a, b) else [f"when it shows {'has a rule now' if not a else 'has no rule any more' if not b else 'changes'}"]
@@ -295,7 +298,8 @@ def _question_changes(was: dict, now: dict, was_rules: dict, now_rules: dict, ma
         elif key == CHOICES:
             out.append(_choices_change(a, b))
         else:
-            out.append(OWN_BOX.get(b) if isinstance(b, str) and b in OWN_BOX else from_to(cb.SETTING.get(key) or f"its {cb.named_plainly(key)}", a, b))
+            called, known = settingwords.of_question(key)
+            out.append(OWN_BOX.get(b) if isinstance(b, str) and b in OWN_BOX else from_to(called, a, b) if known else f"{called} changes")
     return list(dict.fromkeys(out))
 
 
@@ -417,7 +421,7 @@ def moved(requests: list, ids: dict, sections: list, left: list = (), reused: di
         was[r["step"]] = {_field(q): q for q in _parts(old)[0]} if old else {}
         other[r["step"]] = set(_refielded(old, r["body"].get(FORM)))
         now[r["step"]] = asks(r["body"][FORM]) | set((reused or {}).get(r["step"]) or ()) if r["body"].get(FORM) else set() if FORM in r["body"] else set(was[r["step"]])
-    keep, lines, came = {}, [], {}
+    keep, lines, came, whole = {}, [], {}, {}
     for r in writes:
         step = r["step"]
         for field in [f for f in was[step] if f and (f in now[step] or f in other[step])]:
@@ -432,13 +436,66 @@ def moved(requests: list, ids: dict, sections: list, left: list = (), reused: di
                 there = next((x for x in new if _field(x) == field), None)
                 a, b = ({k: v for k, v in (x or {}).items() if cb.bare_key(k) in ASKED_WITH} for x in (q, there))
                 changes = _question_changes(a, b, was_rules, now_rules, _made_up(_form(forms[step][0])) | _made_up(_form(forms[to["step"]][1]))) if there else []
+                whole.setdefault((step, to["step"]), []).append((len(lines), bool(changes)))
                 lines.append(f"- {_question(q)[0].upper()}{_question(q)[1:]} moves {_to_where(to, field, new, apart)}"
                              + ("" if apart else f", from {cb.row_of(held, ids[step]).get(TITLE) or 'another section'}") + "".join(f"; {x}" for x in changes) + "."
                              + (" Salesforce cannot move a section to another page, so it is written again there." if apart and to["step"] not in ids else ""))
+    for (step, to), those in whole.items():
+        if step.split("/")[0] != to.split("/")[0] and 1 < len(those) == len([f for f in was[step] if f]) and not any(changed for _, changed in those):  # all of a section: one line, not one a question
+            for n, _ in those:
+                lines[n] = None
+            old = cb.row_of(held, ids[step])
+            lines[those[0][0]] = f"- The questions of {old.get(TITLE) or old.get(N + 'Header_Title__c') or 'a section with no title'} move to {_on(requests, held, ids, to)}."
+    return keep, [*(x for x in lines if x), *_twice(requests, ids, held, left, was, now, forms, came)], came
+
+
+def _on(requests: list, held: dict, ids: dict, step: str) -> str:
+    """The page a section is written on, by its number and the name it has once this is done."""
+    page = next((r for r in requests if r["step"] == step.split("/")[0]), {"body": {}, "kind": "create", "step": ""})
+    label = page["body"].get(N + "Page_Label__c") or (cb.row_of(held, ids[page["step"]]).get(N + "Page_Label__c") if page["step"] in ids else None)
+    said = cb.page_name(int(_page({"step": step})), label)
+    return said[:1].lower() + said[1:]
+
+
+def _shown_too(requests: list, ids: dict, held: dict, row: dict) -> dict | None:
+    """The section that shows the same component as this one, which stays: it holds no question of its own to be known by. One that was there before is the same only by its title, as a form may show a component twice."""
+    title = lambda x: x.get(TITLE) or x.get(N + "Header_Title__c")  # noqa: E731
+    shows = lambda x: "" if own_questions(x.get(FORM)) else x.get(COMPONENT)  # noqa: E731
+    for r in requests:
+        if r["kind"] != "read" and r.get("object") == cb.SECTION and not r.get("fix"):
+            now = {**(cb.row_of(held, ids[r["step"]]) if r["step"] in ids else {}), **r["body"]}
+            if shows(row) and shows(now) == shows(row) and (r["step"] not in ids or title(now) == title(row)):
+                return r
+    return None
+
+
+def _twice(requests: list, ids: dict, held: dict, left: list, was: dict, now: dict, forms: dict, came: dict) -> list[str]:
+    """Each section that stays while the form asks its questions on another page too: one that moves there, or one an earlier release left behind. It is marked, so nothing else says that it stays."""
+    import newquestion
+    out, of = [], {ids[r["step"]]: r["step"] for r in requests if r.get("object") == cb.PAGE and r["step"] in ids}
+    found: dict = {}
     for x in (x for x in left if x["what"] == "section"):
-        twice = [_question(q) for q in _parts(cb.row_of(held, x["id"]).get(FORM))[0] if any(_field(q) and _field(q) in f and _one_object(cb.row_of(held, x["id"]).get(FORM), forms[at][1] or forms[at][0]) for at, f in now.items())]
-        lines += [f"- The section {x.get('title') or 'untitled'} stays on {x['page']}, and the form then asks this twice: {'; '.join(twice)}. Take that section out in Form Builder after the update."] if twice else []
-    return keep, lines, came
+        row = cb.row_of(held, x["id"])
+        its = [(q, next((at for at, f in now.items() if _field(q) in f and _one_object(row.get(FORM), forms[at][1] or forms[at][0])), None)) for q in _parts(row.get(FORM))[0] if _field(q)]
+        twice = [(q, at) for q, at in its if at]
+        if not twice:
+            if to := _shown_too(requests, ids, held, row):
+                page = of.get(row.get(N + "Form_Template_Page__c"))
+                x["twice"] = True
+                came.setdefault(to["step"], set()).add(row[COMPONENT])
+                found.setdefault((_on(requests, held, ids, page) if page else f"the page {x['page']}", _on(requests, held, ids, to["step"]), to["step"] not in ids, ()), []).append(x.get("title") or "a section with no title")
+            continue
+        new = [(q, at) for q, at in twice if _field(q) not in was[at]]
+        for q, at in new:
+            came.setdefault(at, set()).add(_field(q))
+        page = of.get(row.get(N + "Form_Template_Page__c"))
+        stays, to = _on(requests, held, ids, page) if page else f"the page {x['page']}", twice[0][1]
+        some = tuple(_question(q).removeprefix("the question ") for q, _ in twice) if len(twice) < len(its) else ()
+        x["twice"] = True
+        found.setdefault((stays, _on(requests, held, ids, to), bool(new), some), []).append(x.get("title") or "a section with no title")
+    for (stays, goes, comes, some), titles in found.items():
+        out.append(f"- {newquestion.on_two_pages(titles, stays, goes, comes, some)}")
+    return out
 
 
 # ---------------------------------------------------------------- the list
@@ -446,19 +503,22 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
     """Each thing the update changes in the org, from the rows read just before the question. said: what the question says it empties, by its
     place and name. library: {a section's step: "asked" while the question asks about a component for it, "reuse" once the yes took it}:
     its form is on a line of its own, and left out once the question's own yes chose the component. moves, came: moved's own."""
-    held, library, out, cleared, order, back = cb.held_rows(rows), library or {}, [], [], {}, []
+    held, library, cleared, order, back = cb.held_rows(rows), library or {}, [], {}, []
+    out, again = _pages(requests, ids, held)
+    first = len(out)
     new_there: set = set()  # sections written where another one was
+    tops, stay = settingwords.Tops(), 0  # what the pages show at their top, and how many of the form's pages stay
     shifted: list = []  # pages whose sections keep their order and get new numbers
+    comes = bool(moves) or any(r.get("object") in (cb.PAGE, cb.SECTION) and (r["kind"] == "create" or r["step"] not in ids) for r in requests if r["kind"] != "read" and not r.get("fix"))
     emptied: list = []  # texts the question names above the list: said here too when they are all that changes (issue 740)
     shown_as = re.compile(r" \(section \d+ of \d+\)$")
     for r in (r for r in requests if r["kind"] != "read" and not r.get("fix")):
         place = shown_as.sub("", cb.title(r))
         if r["kind"] == "create" or r["step"] not in ids:
-            page_too = r["object"] == cb.SECTION and r["step"].split("/")[0] not in ids  # said with its page
-            if r["object"] == cb.PAGE:
-                its = [_named_now(x, held, ids) for x in requests if x.get("object") == cb.SECTION and x["step"].startswith(r["step"] + "/")]
-                out.append(f"- {place}: a new page" + (f", with {', '.join(its)}" if its else ""))
-            elif not page_too:
+            if r["object"] == cb.PAGE or r["step"].split("/")[0] not in ids:  # said with its page
+                continue
+            mine = (came or {}).get(r["step"], set())
+            if not mine or mine < asks(r["body"].get(FORM)):  # else all of it was on another page until now: moved says that
                 asked = _parts(r["body"].get(FORM))[0]
                 new = [(_new_question if len(asked) <= 2 else _question)(q) for q in asked] if library.get(r["step"]) != "reuse" else []  # while a component is offered for it too: a yes makes these
                 out.append(f"- {place}: a new section" + (f", asking {'; '.join(new)}" if new else ""))
@@ -471,13 +531,18 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
         if refilled:  # all of it is another section's, so its title, icon and words are not said one by one
             new_there.add(r["step"])
             changes.append(f"a new section, written where \"{row.get(TITLE) or row.get(N + 'Header_Title__c')}\" was")
-        values: dict = {}
+        values, whole = {}, {**row, **r["body"]}
+        stay += r["object"] == cb.PAGE
         for key, value in cb.fill(r["body"], ids).items():
             was = row[key]
-            if cb.same_field(r["object"], key, value, was):
+            if cb.same_field(r["object"], key, value, was) or r["object"] == cb.PAGE and key in (cb.PLACE, N + "ExternalId__c"):  # its place is said with the others, its key by nobody
                 continue
             if _none(value) and f"{cb.title(r)}: its {cb.named_plainly(key)}" in said:
                 emptied.append(f"- {place}: its {cb.named_plainly(key)} is emptied")
+                continue
+            if comes and cb.bare_key(key) in settingwords.SPACING:  # follows from what stands beside it now, and nobody asked for it
+                continue
+            if r["object"] == cb.PAGE and tops.takes(place, key, was, value, whole):
                 continue
             if key == cb.PLACE and r["object"] == cb.SECTION:
                 order.setdefault(r["step"].split("/")[0], None)
@@ -497,7 +562,10 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
             elif key == COMPONENT and FORM in r["body"] and _component(r["body"][FORM]) != _component(row.get(FORM)):
                 pass  # its form says it, just above or below
             elif not (refilled and cb.bare_key(key).startswith(("Title", "Header_", "Section_Frame", "Show_Header", "Component_Section_Text"))):
-                values.setdefault((repr(was), repr(value)), (was, value, []))[2].append(_called(key))
+                if said_ := settingwords.say(key, was, value):
+                    changes += [said_] * (said_ not in changes)
+                else:
+                    values.setdefault((repr(was), repr(value)), (was, value, {}))[2][_called(key)] = True
         changes += [from_to(f"its {' and '.join(names)}", was, value) for was, value, names in values.values()]  # a title said in two places is one change
         out += [f"- {place}: {'; '.join(changes + ([] if r['step'] in library else own))}"] if changes or own and r["step"] not in library else []
         out += [f"- {place}, built new: {'; '.join(own)}"] if own and library.get(r["step"]) == "asked" else []
@@ -508,15 +576,34 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
             out.append(f"- {shown_as.sub('', cb.title(next(x for x in requests if x['step'] == page)))}: the order of its sections is now {', '.join(f'{chr(34)}{x}{chr(34)}' if ',' in x else x for x in (_named_now(y, held, ids) for y in its))}")
         elif all(x["step"] in ids for x in its):
             shifted.append(shown_as.sub("", cb.title(next(x for x in requests if x["step"] == page))))
+    out[first:first] = [f"- {x}" for x in tops.lines(stay)]
+    out.sort(key=rulelogic.only_mended)
     out += [f"- Cleared, and never shown on the form: the default component ({DEFAULT_COMPONENT.removeprefix(N).replace('_', ' ')}) Flow Tool Kit puts on every new section, on "
             f"{'; '.join(cleared)}"] if cleared else []
     out += [f"- Put back by Flow Tool Kit, and never shown on the form: its default component on {'; '.join(back)}"] if back else []
     out += moves
     out += [SAVED_BEFORE] if any(SAVES in x for x in out) else []
-    out = out or emptied or [f"- {x}: its sections are numbered again, in the same order" for x in shifted]
+    out = out or emptied or [f"- {x}: its sections are numbered again, in the same order" for x in shifted] or again
     if not out:
         return [NOTHING]
     return [HEAD, *(x if x.endswith((".", '."')) else x + "." for x in out), REST]
+
+
+def _pages(requests: list, ids: dict, held: dict) -> tuple[list[str], list[str]]:
+    """(what becomes of the pages, what is said when they are numbered again and nothing else changes)."""
+    import newquestion
+    pages, moves = [], False
+    for r in (r for r in requests if r.get("object") == cb.PAGE and r["kind"] != "read" and not r.get("fix")):
+        new, row = r["kind"] == "create" or r["step"] not in ids, cb.row_of(held, ids.get(r["step"]))
+        was, now = (None if new else row.get(cb.PLACE)), r["body"].get(cb.PLACE, row.get(cb.PLACE))
+        if now is None or was is None and not new:
+            continue
+        moves = moves or new or float(was) != float(now)
+        its = [_named_now(x, held, ids) for x in requests if x.get("object") == cb.SECTION and x["kind"] != "read" and x["step"].startswith(r["step"] + "/")] if new else []
+        asks_ = [q.removeprefix("the question ").strip('"') for x in requests if x.get("object") == cb.SECTION and x["kind"] != "read" and x["step"].startswith(r["step"] + "/") for q in map(_question, _parts(x["body"].get(FORM))[0])] if new else []
+        pages.append(({**row, **r["body"]}.get(N + "Page_Label__c"), None if new else int(float(was)), int(float(now)), its, asks_))
+    said = newquestion.the_pages(sorted(pages, key=lambda x: x[2])) if moves else []
+    return [f"- {x}" for x in said], ["- The pages are numbered again, in the same order"] if moves and not said else []
 
 
 def shows(by_step: dict, org_fields: dict | None) -> dict:
@@ -620,7 +707,7 @@ def told(requests: list, ids: dict, there: list, stay: list, rows: list, texts: 
     asked_on, moves, came = moved(seen, ids, now, stay, reused)
     said = {x for k in ("emptied", "unsaid_emptied", "unnamed") for x in texts[k]}
     changes = lines(seen, ids, now, said, library, moves, came)
-    return after_the_rest(requests, ids, stay, there), changes, [*cb.questions_dropped(seen, ids, now, asked_on), *replaced(seen, ids, now)]
+    return samepage.after_the_rest(after_the_rest(requests, ids, stay, there), ids, stay, there), changes, [*cb.questions_dropped(seen, ids, now, asked_on), *replaced(seen, ids, now)]
 
 
 def before_the_yes(changes: list, differ: list) -> list[str]:

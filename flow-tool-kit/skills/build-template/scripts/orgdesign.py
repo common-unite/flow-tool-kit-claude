@@ -268,7 +268,7 @@ def _planned_fields(plan: dict, facts, namespace: str | None, found: dict) -> No
             offered = _choices(facts, obj, rows[0]["name"]) if picklists.is_choice(field) else []
             gap = _lacks(plan, field, offered) if offered else None
             fits = (not rows[0]["type"] or rows[0]["type"] in HOLDS.get(kind, ())) and not (gap and gap["shows_all"])
-            fits = fits and not _saved_on(plan, field, obj, rows[0]["name"], namespace) and samefield.one_turn(plan, field, facts.own(obj).get(rows[0]["name"]))
+            fits = fits and not samefield.fieldmeaning.plumbing(rows[0]["name"]) and not _saved_on(plan, field, obj, rows[0]["name"], namespace) and samefield.one_turn(plan, field, facts.own(obj).get(rows[0]["name"]))
             party = parties.get(id(field))
             if (gap or not fits) and _same_question(plan, field, of, obj, facts, kind, found, party, "take"):  # that name holds another answer, and the question has a field of its own there
                 continue

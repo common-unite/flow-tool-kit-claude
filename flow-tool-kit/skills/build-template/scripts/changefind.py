@@ -196,13 +196,14 @@ def chosen(canvas: str) -> tuple[pathlib.Path, str | None]:
     return (path.parent, path.name) if path.suffix == ".json" else (path, None)
 
 
-def find(name: str, canvas: str | None, form_design: pathlib.Path, command: str, me, edits: str = "", came: list = (), use_canvas: bool = False) -> tuple[pathlib.Path | None, list[str], list[str]]:
+def find(name: str, canvas: str | None, form_design: pathlib.Path, command: str, me, edits: str = "", came: list = (), use_canvas: bool = False, project: pathlib.Path | None = None) -> tuple[pathlib.Path | None, list[str], list[str]]:
     """(the plan's file, what the reply opens with, what to print when there is none yet). What says which form is meant, the first of these that there is:
         --canvas              the canvas, or the very plan, that is named
         came                  the canvases whose files came with this command
         what this chat kept   the plan of a form it changed before, beside the canvases it read
-    A canvas that differs from the plan kept of the same form is never taken over it, nor passed over: which one stays is asked. me: the command of a plan's own file."""
-    here, folder = pathlib.Path.cwd(), pathlib.Path("_canvas")
+    A canvas that differs from the plan kept of the same form is never taken over it, nor passed over: which one stays is asked. me: the command of a plan's own file. project: the
+    folder its plans are in, when a plan was named: a chat's commands start in another folder each time."""
+    here, folder = project or pathlib.Path.cwd(), (project or pathlib.Path()) / "_canvas"
     canvas_state = reader(form_design)
     only, file, kept = list(came) or None, None, []
     if canvas:

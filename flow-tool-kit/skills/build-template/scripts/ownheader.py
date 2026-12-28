@@ -32,9 +32,9 @@ import re
 import builderrequest
 import buildlist
 import chatbuild as cb
-import formchange
 import header
 import recordcomponents
+import settingwords
 
 N = cb.N
 STEP, KEY, NOT_MADE, ROUTE = "header", "own_header", "header_not_made", "A header for one form, on Flow Tool Kit 5.10 or later"
@@ -168,7 +168,7 @@ def without(state: dict, request: dict, why: str) -> dict:
 
 def unsaid(lines: list, own: dict) -> list[str]:
     """The lines of what changes, without the header that was not made."""
-    part = formchange.from_to(f"its {formchange._called(FIELD)}", own["there"], named(own))
+    part = settingwords.say(FIELD, own["there"], named(own))
     out = [line.replace(f"; {part}", "", 1) if f"; {part}" in line else line.replace(f"{part}; ", "", 1) for line in lines if part not in line or "; " + part in line or part + "; " in line]
     return out or [NOTHING]
 

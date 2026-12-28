@@ -133,6 +133,17 @@ def bare(name: str | None) -> str:
     return ns(name).removeprefix(N)
 
 
+def plumbing(name: str | None) -> bool:
+    """A field the package or Salesforce fills in by itself: never where a question's answer goes, whatever its words are. An org's own Status__c is not one."""
+    full = ns(name)
+    return full in SYSTEM or full.startswith(N) and bool(bare(full) in PLUMBING or PLUMBING_FAMILY.match(bare(full)))
+
+
+def answer_name(name: str) -> str:
+    """The API name for a question's new field, no name the package has for itself: "Name" is Name_Answer (issue 830: such a question was taken for the package's own field, and refused)."""
+    return f"{name}_Answer" if f"{name}__c".casefold() in {x.casefold() for x in PLUMBING} or PLUMBING_FAMILY.match(name) else name
+
+
 def canonical(obj: str | None) -> str:
     obj = ns(obj).strip()
     return N + obj if obj in PACKAGE_OBJECTS else obj

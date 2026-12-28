@@ -1044,7 +1044,7 @@ def follow_wording(do: _Follow, section, f, fid, title, here) -> None:
     word = orgprinciples.term(f.get("field"), f.get("label"), WORDING_KIND.get((control, variant), WORDING_KIND.get(control)),
                               f.get("object") or section.get("object") or "Form_Submission__c")
     said = do.clear(f"labels.wording.{word}") if word else None
-    if said and not do.original and f.get("label") and str(f["label"]).strip(" :*").lower() != str(said).lower():
+    if said and not do.original and f.get("label") and not f.get("as_asked") and str(f["label"]).strip(" :*").lower() != str(said).lower():
         do(f, fid, "label", said, f"labels.wording.{word}", title, here)
 
 
@@ -1064,7 +1064,7 @@ def follow_label_source(do: _Follow, section, f, fid, title, here) -> None:
     """The field's own label in place of the source's words, with the optimised look (the original keeps its words). An
     org wording principle for the same field goes first."""
     own = dictionary_label(f) if do.clear("labels.source") == "field" else None
-    if own and not do.original and f.get("label") and f.get("variant") != "attestation" and str(f["label"]).strip(" :*") != own:
+    if own and not do.original and f.get("label") and not f.get("as_asked") and f.get("variant") != "attestation" and str(f["label"]).strip(" :*") != own:
         do(f, fid, "label", own, "labels.source", title, here)
 
 

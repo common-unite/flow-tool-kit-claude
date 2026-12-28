@@ -43,6 +43,7 @@ import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
 import buildlist  # noqa: E402  who fills the form in, from the person's words
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's or a question's words
+import fieldmeaning  # noqa: E402
 import pagewords  # noqa: E402  the packaged footer
 import siblings  # noqa: E402
 import rulelogic  # noqa: E402  the logic of a rule that mixes "and" and "or", as the package reads it (issue 830)
@@ -100,7 +101,7 @@ def api_name(label: str, used: set) -> str:
     """A proposed custom field's API name from the question's words: at most 40 characters before __c, unique in the plan."""
     words = re.findall(r"[A-Za-z0-9]+", label or "") or ["Question"]
     base = "_".join(w[:1].upper() + w[1:].lower() for w in words)
-    base = apiname.make(base, "Q", 36)
+    base = fieldmeaning.answer_name(apiname.make(base, "Q", 36))
     name, n = base, 2
     while name.lower() in used:
         name, n = f"{base[:33]}_{n}", n + 1
@@ -1022,7 +1023,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         # "(optional)" and all, only a closing colon dropped; else the reader's label (a fillable PDF's tooltip)
         printed = str(field.get("label_as_printed") or "").strip().rstrip(":").strip()
         entry = {"source_id": field.get("id"), "label": printed or field["label"].strip(),
-                 "object": "Form_Submission__c"}
+                 "object": "Form_Submission__c", **({"as_asked": True} if (ir.get("source") or {}).get("as_asked") else {})}  # words a person gave for a question of a drawn form: no habit of the org rewords them
         if target and not target[1] and fieldfit.misfit(control, target[0]):
             target = None  # words typed freely never save on a picklist or a lookup: a new field, or the org's own (issue 656)
         if target and not target[1]:
@@ -1107,10 +1108,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             starterlook.distinct(grouped, made)
         # An emergency contact on Contact 2 and references as one Repeater, in both looks (common sections, Q52). The
         # blocks the source prints are counted from the read, so a spec that lists one and drops the other still gets a
-        # row for each (issue 481)
+        # row for each (issue 481). Questions asked of a form that is drawn already stay the ones they are, in the person's words (issue 830: "Emergency contact phone" became "Phone")
         for section in page["sections"]:
             section["source_copies"] = printed_copies(ir, section)
-        found, folded, said = commonshape.apply([page], asked_words, None if brief else read_labels(ir))
+        found, folded, said = commonshape.apply([page], asked_words, None if brief else read_labels(ir)) if not source.get("as_asked") else ([], [], [])
         for section in page["sections"]:
             section.pop("source_copies", None)
         people += [p for p in found if p not in people]
