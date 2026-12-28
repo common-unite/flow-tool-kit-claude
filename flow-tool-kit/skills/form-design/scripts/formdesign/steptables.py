@@ -43,7 +43,8 @@ def _row_words(body: str, row: str, labels: dict) -> str:
     return str(labels.get(held[1]) or "").strip(" :*?") if held and labels.get(held[1]) else row
 
 
-def lines(ir: dict | None) -> list[str]:
+def lines(ir: dict | None) -> list[tuple[str, str]]:
+    """(each slip in a table of the original's own, the same in the reply's few words)."""
     labels = {str(f.get("id")): f.get("label") for f in (ir or {}).get("fields") or []}
     out = []
     for script in (ir or {}).get("custom_scripts") or []:
@@ -59,6 +60,7 @@ def lines(ir: dict | None) -> list[str]:
                 down = [(a, b) for a, b in zip(held, held[1:]) if b[1] < a[1]]
                 if len(down) == 1 and len(held) >= 4:  # one step the wrong way in a list that otherwise rises: a slip worth asking about
                     (at, was), (then, now) = down[0]
-                    out.append(f"In your original's own table, {whose}'s top limit goes down from {_number(was)} ({words}: {at}) to {_number(now)} ({words}: {then}), "
-                               "where it goes up everywhere else. It is kept as your original has it: check that it is right.")
+                    out.append((f"In your original's own table, {whose}'s top limit goes down from {_number(was)} ({words}: {at}) to {_number(now)} ({words}: {then}), "
+                               "where it goes up everywhere else. It is kept as your original has it: check that it is right.",
+                                f"Check your original's own table: {whose}'s limit goes down once, where it goes up everywhere else."))
     return out

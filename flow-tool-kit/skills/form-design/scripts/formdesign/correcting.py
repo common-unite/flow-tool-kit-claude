@@ -9,7 +9,7 @@ checks again. `step` is run by each of those draws. It counts the rounds and say
     clean     nothing is left: the reply says what was corrected
     correct   differences are left and the last round fixed something (or this is the first): correct them now
     stop      a round fixed nothing (a true loop), or the safety ceiling of original.ROUNDS was reached: stop
-              correcting, and ask the person about what is left, in the reply's one question
+              correcting: what is left is the person's to decide, and the printed reply names it
 
 There is no cap below the ceiling: a form that needs four rounds gets four. The state is one small file beside the plan
 (source-check.json), which is also the machine-readable result of the last check: its findings with each one's fix as
@@ -91,15 +91,14 @@ def lines(state: dict, indent: str = "") -> list[str]:
     out = []
     fixed = [c.get("what") for c in state.get("corrected") or [] if c.get("what")]
     if fixed:
-        out.append(f"{indent}corrected to match your original before this draw ({len(fixed)}). Say each in the reply in plain words, "
-                   "under \"Corrected to match your original\": " + " | ".join(fixed))
+        out.append(f"{indent}corrected to match your original before this draw ({len(fixed)}): " + " | ".join(fixed))
     if verdict == CORRECT:
-        out.append(f"{indent}Round {rounds}: {left} difference(s) left. Correct them now, in this same turn, before any reply: one "
-                   "--edits command with every fix (references/correcting.md), which redraws only the boards that changed and "
+        out.append(f"{indent}Round {rounds}: {left} difference(s) left. Correct them now, in this same turn, before any reply: every fix, "
+                   "as its DIFFERENCE line says it, in one list on the command under CHANGES below, which redraws only the boards that changed and "
                    "checks again. Go on until this line says clean or stop; there is no round to save.")
     elif verdict == STOP:
-        out.append(f"{indent}Stop correcting: {state.get('why')}. The {left} difference(s) left are the person's to decide: say each "
-                   "in plain words and ask about them in the reply's one question.")
+        out.append(f"{indent}Stop correcting: {state.get('why')}. The {left} difference(s) left are the person's to decide: "
+                   "the reply printed below names each and asks about them.")
     if verdict in (CLEAN, STOP):
         took = state.get("finished_at", 0) - state.get("first_canvas_at", 0)
         out.append(f"{indent}run report: first canvas drawn, the finished canvas {max(0, round(took))} s after it; "

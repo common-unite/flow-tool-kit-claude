@@ -85,7 +85,7 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 
 1. Open **Customize > Plugins** and select **Add marketplace** (in the **Add** menu).
 2. Paste `https://github.com/common-unite/flow-tool-kit-claude` and add it.
-3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 24 skills are listed (23 that do the work, and ftk-design-system, the design-system library they read).
+3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 25 skills are listed (24 that do the work, and ftk-design-system, the design-system library they read).
 4. For site pages, select **flow-tool-kit-sites** and select **Install** too: its 3 skills are sites-start, design-to-blocks and build-site-pages.
 
 Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
@@ -157,6 +157,7 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 | build-custom-lwc, new-record-page-form | Deploy and retrieve the component with `sf`, and run its Jest tests in your project with `npx sfdx-lwc-jest`. |
 | build-email-templates | Deploys the templates and their flows with `sf` (in chat, creates each template through your connector after a yes), and its image check requests each image address in the templates to confirm it loads. |
 | flow-access-fix | Reads your org's flows, permissions and site settings with `sf`, deploys the fix you approve (in chat, adds access through your connector after a yes), and in Claude Code loads your form as a guest in a headless browser to prove it saves. |
+| stripe-flow-fix | Reads your org's active flows with `sf` and, each after its own yes, saves a new version of the ones that break on Stripe app 2.13 and turns it on. |
 | sf-guest-audit | Reads your org's sharing and site setup with `sf`. Its optional outside probe sends unauthenticated requests to the public address of a site you name, the way a visitor's browser would, and keeps only counts and names, never record values. An optional headless Playwright pass loads the same site as a guest. Run it only on a site you own or are engaged to test. |
 
 **The FormAssembly token** is the plugin's one secret. Set it in your own terminal before you start Claude Code from it: `read -rs FORMASSEMBLY_ACCESS_TOKEN && export FORMASSEMBLY_ACCESS_TOKEN`, then type or paste the token and press Enter. It is not shown, and it is gone when you close the terminal. Never put the token in the chat. It is sent only to FormAssembly, never printed, never written to a file, and the capture's own check fails if any saved file contains it.

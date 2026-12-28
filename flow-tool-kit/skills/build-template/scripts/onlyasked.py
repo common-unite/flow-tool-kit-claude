@@ -27,6 +27,7 @@ import changecanvas
 import chatbuild as cb
 import componentnow
 import formchange
+import onequestion
 
 N = cb.N
 FILE = "change-asked.json"  # beside plan.json
@@ -426,7 +427,8 @@ def _needs(plan: dict, folder, parts: list) -> dict | None:
     if not wanted:
         return None
     too = "; ".join(f"{what} ({where})" for where, what in (_titled(plan, x) for x in wanted))
-    return {"text": f"I wrote nothing yet. {'. '.join(dict.fromkeys(why))}. Without it this {'part of the change' if any(a not in theirs for a in asks) else 'change'} cannot work.\nIt needs {too}. Shall I build that too, in the same change, yes or no?",
+    return {"text": onequestion.put(["I wrote nothing yet.", *(f"{x}." for x in dict.fromkeys(why)), f"Without it this {'part of the change' if any(a not in theirs for a in asks) else 'change'} cannot work. It needs {too}."],
+                                    "build", "that too, in the same change")["text"],
             "parts": [list(x) for x in wanted], "asks": [list(x) for x in dict.fromkeys(theirs)]}
 
 

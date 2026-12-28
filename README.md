@@ -6,9 +6,9 @@ Two plugins from one marketplace. The `flow-tool-kit` plugin gives Claude the sk
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
-**Flow Tool Kit**, 24 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the FlowToolKit Forms design system the others draw with.
+**Flow Tool Kit**, 25 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, sf-guest-audit, new-record-page-form, build-email-templates and stripe-flow-fix, plus ftk-design-system, the library of the FlowToolKit Forms design system the others draw with.
 
-**Flow Tool Kit (Sites) 1.0.72**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
+**Flow Tool Kit (Sites) 1.0.73**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
@@ -52,10 +52,10 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 
 1. Open **Customize > Plugins** and select **Add marketplace** (in the **Add** menu).
 2. Paste `https://github.com/common-unite/flow-tool-kit-claude` and add it.
-3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 24 skills are listed (23 that do the work, and ftk-design-system, the design-system library they read).
+3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 25 skills are listed (24 that do the work, and ftk-design-system, the design-system library they read).
 4. Select **flow-tool-kit-sites** and select **Install** too, for site pages: its 3 skills are sites-start, design-to-blocks and build-site-pages.
 
-Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
+Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. After an update, open a new chat: one that is already open can go on with the version it started with. To carry a form over, paste its canvas link there. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
 **Team and Enterprise:** an Owner may need to allow it. Members see the marketplace option in **Add** only while **User-created skills** is on in **Organization settings > Plugins & skills > Policy**, and an Owner can limit which marketplaces members add.
 

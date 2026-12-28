@@ -443,7 +443,7 @@ def without_blanks(args, plan: dict) -> dict:
                 return given[m[0].casefold()]  # exactly as they typed it
             its = contact if fits else None
             if its and not args.contact:
-                asks.append(f"Where the words have {m[0]}, the email says {its}, the address the form itself gives. Tell me if it should be another.")
+                asks.append(f"Where the words have {m[0]}, the email says {its}, the address the form itself gives.")
             return ep.mid_sentence(its, eb.plain(text[:m.start()])) if its else m[0]
         return eb.PLACEHOLDER.sub(words, text)
 

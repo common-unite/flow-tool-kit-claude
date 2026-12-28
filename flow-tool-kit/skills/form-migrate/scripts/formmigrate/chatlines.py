@@ -77,8 +77,7 @@ def read_line(document: dict) -> str:
 
 
 def scripts_line(document: dict) -> str:
-    """The one statement every reply makes about a FormAssembly page's scripts (ladder.scripts_said), printed by its read
-    and by form-design's source print alike: "" for no scripts, or a source whose page code ladder does not know."""
+    """The one sentence the first reply says about a FormAssembly page's own scripts (ladder.scripts_said): "" for none, or a source whose page code ladder does not know."""
     from . import ladder  # here: only a source with scripts needs it
 
     if (document.get("source") or {}).get("platform") != "formassembly":

@@ -7,7 +7,7 @@
 
 Prints READY, or NOT READY with the draft whole, each line it left out or changed put in, and each line of its own that gives another count than the boards named and taken
 out (issue 776: 37 lines were named to be copied by hand, and the short draft went out as it was). That whole one is checked the same way: it is READY, and only a reply that
-was READY counts as sent (replycheck.ready). One it cannot make whole, for want of the canvas's address, is not handed back as finished. Both are answers, so both exit 0: the person saw "Failed" on a check that worked
+was READY counts as sent (replycheck.ready). A question of its own beside the printed one is taken out: a reply asks one thing (issue 806). One it cannot make whole, for want of the canvas's address, is not handed back as finished. Both are answers, so both exit 0: the person saw "Failed" on a check that worked
 (issue 753). Exit 2: it could not check, and says why.
 The words alone, with no `-`, are checked the same way; with none at all it prints the reply that is to be sent, whole, and exits 0 (issue 785: the draw's own output was cut off
 before it).
@@ -66,9 +66,10 @@ def main(argv=None) -> int:
         print(replycheck.HOW.format(command=f"python3 {HERE}/reply_check.py {args[0]}"))
         print("\n".join(replycheck.printed(out)))
         return 0
+    said, second = replycheck.one_question(out, said)
     said, wrong = replycheck.agrees(out, said)
     left = replycheck.missing(out, said)
-    if not left and not wrong:
+    if not (left or wrong or second):
         replycheck.ready(out)
         print("READY: every line is in it. Send it as it is.")
         return 0
@@ -77,8 +78,9 @@ def main(argv=None) -> int:
     still = [*replycheck.missing(out, done), *replycheck.agrees(out, done)[1]]  # the reply handed back passes this very check, or is not called whole
     why = [f"{len(left)} line{'s are' if len(left) != 1 else ' is'} left out or changed"] if left else []
     why += [f"{len(wrong)} of the lines below had another number than the boards"] if wrong else []
+    why += [f"it asks {len(second)} more beside its one question"] if second else []
     print(f"NOT READY: {', and '.join(why)}, so this reply is not sent yet.")
-    print("".join(f"- {x}\n" for x in left if len(left) < 4 and not x.startswith(replycheck.LINK)) + "".join(f"PUT RIGHT, the boards say otherwise: {x}\n" for x in wrong), end="")
+    print("".join(f"- {x}\n" for x in left if len(left) < 4 and not x.startswith(replycheck.LINK)) + "".join(f"PUT RIGHT, the boards say otherwise: {x}\n" for x in wrong) + "".join(f"TAKEN OUT, ask it when this one is answered: {x}\n" for x in second), end="")
     if any(x.startswith(replycheck.LINK) for x in still):
         print(f"WHAT TO ADD: the last line, which is \"{replycheck.LINK.strip()}\" and the address of the canvas these boards were published to. I do not have it, so the reply below ends without it: "
               "put it under it, then run this check on all of it.")

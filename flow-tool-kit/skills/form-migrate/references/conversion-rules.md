@@ -70,7 +70,7 @@ The plan keeps the first part as the one date question (a Date field) and marks 
 
 A parent or guardian beside the respondent is Contact 2, and their signature and consents are new fields named for the role (`Guardian_Signature__c`), never the respondent's. The other always rules are in [form-always-rules.md](../../../shared/standards/form-always-rules.md), and what an application lacks is a suggestion in questions.md.
 
-**An age rule is the calculated age.** "Under 18" is Age (Calculated) less than 18 on the person's own packaged age field, with a Not Blank condition beside it and Trigger Formula Recalculations on the birthdate. A birthdate against a fixed date is right for one year only.
+**An age rule is the calculated age.** "Under 18" is Age (Calculated) less than 18 on the person's own packaged age field, with a Not Blank condition beside it and Trigger Formula Recalculations on the birthdate. Never compare the birthdate with a fixed date: that is right for one year only.
 
 **A field that drives conditional visibility needs a landing field**, even when the old connector never saved it: the rebuilt form reads its rules from the submission.
 

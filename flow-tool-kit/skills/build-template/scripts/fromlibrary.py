@@ -31,6 +31,7 @@ import tempfile
 import chatbuild as cb
 import askedbefore
 import libraryupdates
+import onequestion
 import newfields
 import orgfacts
 import orgrows
@@ -93,7 +94,7 @@ def matched(path, folder) -> list[str]:
     """The two commands that give a drawn form the library in `folder`: its match, and its drawing."""
     form = pathlib.Path(path).resolve().parent
     return [f"python3 {quote(_script('form-design', 'spec_plan.py'))} {quote(form)} --rematch {quote(folder)}",
-            f"python3 {quote(_script('form-design', 'draw_plan.py'))} {quote(form / 'plan.json')} --mode chat --published all, and send the reply it prints: the form is drawn from the library now."]
+            f"python3 {quote(_script('form-design', 'draw_plan.py'))} {quote(form / 'plan.json')} --mode chat --published all, and do what it prints, to its end: the form is drawn from the library now."]
 
 
 def sync(plan: dict, path) -> list[str]:
@@ -143,7 +144,7 @@ def for_build(plan: dict, path, audiences=None):
     if not savedlibrary.of_org(library.index, library.organization()["Id"]):
         raise lacks(library, f"the org this form is for as it is now, because it was last synced with {(library.index.get('org') or {}).get('name') or 'another one'}")
     if changed(plan, library, audiences):
-        raise NotReady("NOT READY: your org's library has changed since this form was drawn, and it is drawn another way from it now. Draw it again, send the reply it prints, and end the turn:\n"
+        raise NotReady("NOT READY: your org's library has changed since this form was drawn, and it is drawn another way from it now. Draw it again:\n"
                        + sync(plan, path)[-1].removeprefix("5. ").replace(" --published all, and", " (--published all when the last draw's calls went through), and"))
     return library
 
@@ -362,13 +363,13 @@ def published(state: dict, said: str) -> None:
     else:
         of["not_there"] = True
         if of.get("stop") and isinstance(of["stop"].get("say"), str) and BEHIND not in of["stop"]["say"]:
-            of["stop"]["say"] += f" {BEHIND}"
+            of["stop"]["say"] = onequestion.with_line(of["stop"]["say"], BEHIND)
     libraryupdates.go_on(folder(state), _mine(state))
     of["published"] = True
 
 
 BEHIND = ("Your org's component library does not have what I just made yet, because it could not be saved to it: until it does, a new design does not know of it.")
-OFFER = "Shall I sync the library with your org again? That reads your org and changes nothing in it."
+OFFER = onequestion.put(["A sync reads your org and changes nothing in it."], "sync", "the library with your org again")["text"].replace("\n", " ")
 ASK = ("ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next, which gives each change until all are made: first it asks the org which one it is, "
        "once for this build. Somebody's name instead of a yes, or nobody: run this again with --give-to \"<name>\" (or nobody), and ask the question it prints")
 THEN = "make these publish calls, in this order, then chatbuild.py words <this file> --published all (--published no when one cannot be made, after one more try)"
@@ -383,7 +384,8 @@ def finish(state: dict, file: str = "<this file>") -> dict:
         return {"publish": calls(state), "next": then + ": it gives the words the reply opens with. Nothing is called built before that"}
     out = cb.closing(state)
     if of.get("not_there"):
-        out["say_first"] += f"\n\n{BEHIND} {OFFER}"
+        out["say_first"] += f"\n\n{BEHIND}"
+        out.update(behind="Your library in Claude does not have this form yet, because it could not be saved there.", library_offer=OFFER)
         out["on_a_yes_to_the_sync"] = sync(_plan(state), state.get("plan") or "plan.json")
     return out
 
@@ -394,22 +396,20 @@ def stopped(state: dict, out: dict) -> dict:
     if failed and STALE.search(str(failed)) and not state["from_library"].get("said_stale"):
         what = cb.title(cb.find(state, state["refused"]["step"]))
         line = (f"{orgrows.synced(state['from_library'].get('synced'))} Your org has changed since: {what} was not taken "
-                f"({str(failed).removeprefix(what + ': ').rstrip('. ')}). " + (f"Made before that: {'; '.join(made)}. " if made else "Nothing was made. ") + "Shall I sync the library with your org again, and show you what changes?")
+                f"({str(failed).removeprefix(what + ': ').rstrip('. ')}). " + (f"Made before that: {'; '.join(made)}. " if made else "Nothing was made. ") + onequestion.put([], "sync", "the library with your org again, and show you what changes")["text"])
         plan = _plan(state)
         out = {"tell_them": line, "next": "say that line and nothing else of it, and end the turn. On their yes to the resync:\n" + "\n".join(sync(plan, state.get("plan") or "plan.json"))}
         if not state["ids"].get("template"):  # the form is drawn and asked about again from the library as it is then; one that is there already goes on from this file
             state["stuck"] = line
             state.pop("yes", None)
-        cb.ask_now(cb.sealed(state), line)
-        if state.get("stuck"):
-            state["question"]["answered"] = True
+            cb.ask_now(cb.sealed(state), None)
     before = state["from_library"].get("holds")
     state["from_library"]["stop"] = {"say": out["tell_them"], "next": out.get("next") or "say it, ask its question and end the turn"}
     update(state)
     if state["from_library"].get("failed") and BEHIND not in str(out["tell_them"]):  # nothing is there to publish, and the reply is ready: it says so
         state["from_library"]["published"] = state["from_library"]["not_there"] = True
         if isinstance(out["tell_them"], str):
-            out = {**out, "tell_them": f"{out['tell_them']} {BEHIND}"}
+            out = {**out, "tell_them": onequestion.with_line(out["tell_them"], BEHIND)}
             state["from_library"]["stop"]["say"] = out["tell_them"]
     if state["from_library"].get("holds") != before:
         out = {**out, "publish": calls(state), "next": THEN + ". Then " + str(out.get("next") or "say tell_them, ask its question and end the turn")}

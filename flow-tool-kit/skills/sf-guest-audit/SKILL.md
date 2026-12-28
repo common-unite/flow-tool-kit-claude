@@ -1,6 +1,6 @@
 ---
 name: sf-guest-audit
-description: Checks what a client's Experience Cloud site exposes to guests: opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the fix for each finding. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, or before or after a guest form goes public.
+description: Checks what a client's Experience Cloud site exposes to guests; opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the fix for each finding. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, or before or after a guest form goes public.
 ---
 
 # Guest Exposure Audit

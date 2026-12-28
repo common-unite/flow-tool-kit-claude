@@ -142,9 +142,11 @@ def of_plan(plan: dict) -> dict[int, str]:
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
             title = str(section.get("Header_Title__c") or section.get("Title__c") or "")
+            who = str(section.get("common_said") or "")  # the spec's own word for whose section it is, whatever its title says (patterns.named_as)
+            titles = [] if who == "contact" else [*(x for x in PREFIX if x == who.rstrip("s").replace("_", " ")), title, str(page.get("Page_Label__c") or "")]
             for f in section.get("fields") or []:
                 entries.append(f)
-                questions.append({"label": f.get("label"), "titles": [title, str(page.get("Page_Label__c") or "")], "section": id(section),
+                questions.append({"label": f.get("label"), "titles": titles, "section": id(section),
                                   "shown_by": " ".join([str((f.get("condition") or {}).get("show_when") or ""), *(
                                       asked.get(c.get("source_id")) or "" for c in (f.get("condition") or {}).get("conditions") or [])])})
     return {id(f): p for f, p in zip(entries, read(questions)) if p}

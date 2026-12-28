@@ -49,7 +49,7 @@ RUNGS = {
         "skill": "build-custom-lwc",
     },
     "review": {
-        "label": "Review: read the script, then pick the lowest rung that works",
+        "label": "Not known yet: read the script",
         "section_type": "",
         "config": [],
         "skill": "",
@@ -135,8 +135,18 @@ def plan(document: dict) -> list[dict]:
 
 
 def scripts_said(scripts: list) -> str:
-    """The one sentence every reply says about a source's scripts, printed by the first reply's read and by the source
-    print alike, so the first statement is the last ("" when there are none)."""
+    """The one sentence the person reads about the page's own scripts; "" when it has none of the form's own, for then nothing is lost."""
+    own = own_scripts(scripts)
+    return f"Your page also runs {'a small program' if own == 1 else f'{own} small programs'} of its own, beside its questions. {'It does' if own == 1 else 'They do'} not come along by {'itself' if own == 1 else 'themselves'}." if own else ""
+
+
+def own_scripts(scripts: list) -> int:
+    """How many scripts of a page are the form's own, not FormAssembly's page code."""
+    return sum(not platform_script(s.get("body") if isinstance(s, dict) else str(s)) for s in scripts or [])
+
+
+def scripts_noted(scripts: list) -> str:
+    """The same for who writes the spec: what each script is, among the source's findings."""
     bodies = [s.get("body") if isinstance(s, dict) else str(s) for s in scripts or []]
     if not bodies:
         return ""

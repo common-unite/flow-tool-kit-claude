@@ -38,4 +38,4 @@ def not_built(plan: dict) -> str:
     if not names:
         return ""
     return (f"Not in this build: creating or updating {records(names)} from each submission. The answers save on the Form Submission, "
-            "and its Conversion Type stays Bypass until the conversion is set up, the next step after this build.")
+            "and those records are the next step after this build.")

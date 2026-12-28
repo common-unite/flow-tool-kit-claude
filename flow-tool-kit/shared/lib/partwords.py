@@ -41,9 +41,9 @@ def without(section: dict, kind: str) -> str:
 def missing(section: dict, name: str, what: str = "", left_out: bool = False) -> str:
     """The build question's line for one the org does not have, turned on."""
     kind = PARTS[section["Component_Type__c"]][1]
-    said, every = f"({name}{': ' + what if what else ''})", [called(f) for f in section.get("fields") or [] if f.get("field")]
+    said, every = (f"({name}{': ' + what if what else ''})" if kind == "flow" else f"({what})" if what else "").strip(), [called(f) for f in section.get("fields") or [] if f.get("field")]
     lead = (f"The {title(section)} section's flow {said} is not in this org, turned on, yet, and this build does not make it. {BY_FILE}. " if kind == "flow" else
-            f"The {title(section)} section's custom component {said} is not built in this org yet, and chat cannot build code. ")
+            f"The {title(section)} section's custom component{' ' + said if said else ''} is not built in this org yet, and chat cannot build code. ")
     if not left_out:
         return lead + without(section, kind)
     lost = f" Its questions are left out with it, because your org does not have all of their fields: {', '.join(every)}." if every else ""

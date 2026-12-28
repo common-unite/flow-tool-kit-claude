@@ -609,6 +609,14 @@ def there_is(flow: dict) -> str:
                    ("" if flow.get("older") else " No staff notice goes out until it is deployed.")}[flow.get("state") or "new"]
 
 
+def beside_it(flow: dict) -> str:
+    """What a person knows before the yes of another flow that is on; what to do about it comes with the file."""
+    named = lambda names: " and ".join(names)  # noqa: E731
+    if flow.get("unsure"):
+        return f"I could not tell whether a staff notice already exists for the form {flow['form']}: {named(u['name'] for u in flow['unsure'])} is on. So no staff notice flow is made."
+    return f"Another staff notice for this form is on already, {named(flow['older'])}, and it stays on." if flow.get("older") else ""
+
+
 NOT_SENDING, SENDING, NEW_ONE = "The staff notice does not send yet", "The staff notice in your org sends as it was", "The new staff notice does not send yet"
 
 

@@ -8,6 +8,7 @@ Python 3 standard library only."""
 from __future__ import annotations
 
 from . import built, conditions, orgread, planrules
+import reusedcomponent  # noqa: E402  names in one phrase
 
 NEEDS = "Needs to be created"
 FROM_CANVAS = 'open Claude Code and say: "get this canvas"'
@@ -72,8 +73,8 @@ def part(section: dict, plan: dict) -> dict:
             "updates": "; ".join([*([str(component["updates"])] if component.get("updates") else []), *saved]) or "No field is named yet."}
 
 
-def handed(plan: dict) -> str:
-    """The one line for the person that names what Claude Code makes from this canvas; "" for a design with nothing of the kind."""
+def handed(plan: dict) -> tuple[str, str]:
+    """(the one line for the person that names what Claude Code makes from this canvas, the same in the reply's few words); "" for a design with nothing of the kind."""
     sections = [s for p in planrules.pages(plan) for s in p.get("sections") or []]
     of = lambda kind: [_title(s) or "a section" for s in sections if s.get("Component_Type__c") == kind]  # noqa: E731
     flows, own = of("Flow"), of("Lightning Web Component")
@@ -84,7 +85,10 @@ def handed(plan: dict) -> str:
     parts = [*([count(flows, "flow", "flows")] if flows else []), *(["the flow that fills the form in when it opens"] if prefill and not str(prefill).startswith("FlowToolKit__") else []),
              *([count(own, "custom component", "custom components")] if own else []), *([f"uploading {'a picture' if len(pictures) == 1 else f'{len(pictures)} pictures'} ({', '.join(pictures)})"] if pictures else []),
              *([f"putting the form on {site}"] if site else [])]
-    return f"I can build the form itself here. Claude Code makes the rest from this canvas: {_and(parts)}. For that, {FROM_CANVAS}." if parts else ""
+    if not parts:
+        return "", ""
+    made = [*(f"“{x}”" for x in dict.fromkeys([*flows, *own])), *(["what fills the form in when it opens"] if any("fills the form in" in x for x in parts) else []), *([" and ".join(pictures) if len(pictures) < 3 else "the pictures"] if pictures else []), *([f"its place on {site}"] if site else [])]
+    return f"I can build the form itself here. Claude Code makes the rest from this canvas: {_and(parts)}. For that, {FROM_CANVAS}.", f"I can build the form here. Claude Code makes the rest from this canvas: {reusedcomponent.some(made)}."
 
 
 def _and(names: list) -> str:

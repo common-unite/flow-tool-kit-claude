@@ -127,13 +127,8 @@ def grant(args, read, org, cb) -> dict:
     return {"change": "grant",
             "requests": [cc.create(cb, f"grant:{n}", "SetupEntityAccess", {"ParentId": s["Id"], "SetupEntityId": target["id"]}, f"Access in {s['Label']}: added.",
                                    "SELECT Id " + where(s["Id"])) for n, s in enumerate(left, 1)],
-            "question": org.asked(f"Give {'this permission set' if one else 'these permission sets'} in {org.words} access to {target['words']}?\n"
-                   + "\n".join(f"- {s['Label']} ({s['Name']}): {who_has(have[s['Id']])}." for s in left)
-                   + f"\nEveryone who has {'it' if one else 'one of them'} can run it from then on, and so can anyone given it later. Nothing else in "
-                     f"{'the set' if one else 'a set'} changes, and nothing is deleted.", f"Shall I give that access in {org.words}?"),
-            "yes_to": {"do": ["give", "grant", "add"], "what": ["access"], "names": [], "count": len(left),
-                       "where": [f"to {the} {target['kind']}" for the in ("the", "that")]
-                       + [way for n in target["names"] if n for way in (f"to {n}", f"to the {target['kind']} {n}", f"to the {n} {target['kind']}")]},
+            "question": org.asked([*(f"From then on the permission set {s['Label']} can run {target['words']}: {who_has(have[s['Id']])}." for s in left),
+                                   f"So can anyone who is given {'it' if one else 'one of them'} later. Nothing else in {'the set' if one else 'a set'} changes, and nothing is deleted."], "give", "that access", of=("access",)),
             "beside": "A grant does nothing while the flow does not require permission to run (section 2): say whether it does." if args.flow else None}
 
 

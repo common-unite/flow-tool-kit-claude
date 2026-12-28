@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 import brandkit  # noqa: E402,F401  (puts ../../shared/lib on the path)
+import onequestion  # noqa: E402  the one place that words a question
 import plainyes  # noqa: E402
 
 
@@ -35,25 +36,29 @@ def mark(*data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
 
 
-def ask(lines, question, command, now):
-    """What it would write, and the one question whose plain yes writes it."""
-    return [*lines, "Show this and ask this one question in the same reply, word for word, and end the turn. The person answers it, never you:", "  " + plainyes.with_reply(question),
+def ask(question, command, now, lines=()):
+    """The one question (onequestion.put), whose plain yes writes what it lists, and what runs on the reply. lines: what is shown above it."""
+    return [*lines, "Ask this one question, word for word, last in the reply, and end the turn. The person answers it, never you:", *("  " + x for x in question["text"].split("\n")),
             "On their reply, whatever it says, run this with it word for word. Only a plain yes writes. " + FILE_NOTE + ":",
             f'  {command} --draft={now} --their-words="<their reply>"']
 
 
-def waits(a, lines, question, command, now, does):
+def once_more(words, question):
+    """The same question after a reply that was no plain yes, in the same words, with one line above it."""
+    return onequestion.again(question, onequestion.refused(words))
+
+
+def waits(a, question, command, now):
     """None on a plain yes to what is listed now: write it. Else (exit code, the lines to print), and nothing is written."""
-    (words, none), asked = given(a), ask(lines, question, command, now)
+    words, none = given(a)
     if plainyes.is_plain_no(words):
         return 0, ["Nothing is written: they said no. Say so in one line, and end the turn."]
     if a.their_words is None and a.their_words_file is None and not a.draft and not a.confirmed:
-        return 0, ["Nothing is written yet.", *asked]
+        return 0, ["Nothing is written yet.", *ask(question, command, now)]
     why = (none if none else "there is no id of what was asked" if not a.draft
            else "the id is not this question's: what it lists is not what it was when it was shown" if a.draft != now else None)
     if why:
-        return 1, [f"Nothing is written: {why}. What it would write now, for the person to see before their yes:", *asked]
-    if plainyes.is_plain(words):
+        return 1, [f"Nothing is written: {why}. What it would write now, for the person to see before their yes:", *ask(question, command, now)]
+    if plainyes.is_plain(words, question["asks"]):
         return None
-    return 1, [f"Nothing is written: \"{plainyes.quoted(words)}\" is not a plain yes. What they ask for is a new ask, with its own question. You cannot tell what they want: say this, word for word, and end the turn:",
-               "  " + plainyes.one_line(words, does), "On their next reply run:", asked[-1]]
+    return 1, [f"Nothing is written: \"{plainyes.quoted(words)}\" is not a plain yes. What they ask for is a new ask, with its own question. When you cannot tell what they want:", *ask(once_more(words, question), command, now)]

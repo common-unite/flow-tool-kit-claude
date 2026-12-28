@@ -1,6 +1,6 @@
 ---
 name: build-custom-lwc
-description: Builds a custom Lightning web component for a Flow Tool Kit form section when no native control or Flow Section can do it: a live total or fee as the person types, a calculator, a picker or widget the package lacks. Use to build, fix or restyle a component for a Form Template page section or a Form Component section.
+description: Builds a custom Lightning web component for a Flow Tool Kit form section when no native control or Flow Section can do it, such as a live total or fee as the person types, a calculator, a picker or widget the package lacks. Use to build, fix or restyle a component for a Form Template page section or a Form Component section.
 ---
 
 # Build Custom LWC

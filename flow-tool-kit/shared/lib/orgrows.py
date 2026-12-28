@@ -590,8 +590,7 @@ def age(last: str | None, at: datetime.datetime | None = None) -> str:
     return ""
 
 
-RESYNC = "A resync reads your org again, whenever you want one."
-OFFER = "Say \u201cresync\u201d and I read your org again first; a plain yes answers the question at the end."  # a statement: the build is the reply's one question (issue 779)
+OFFER = "Say \u201cresync\u201d and I read your org again first."  # a statement, never a second question
 
 
 def synced(last: str | None, at: datetime.datetime | None = None) -> str:

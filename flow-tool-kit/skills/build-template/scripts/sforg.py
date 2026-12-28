@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -67,8 +68,8 @@ def _run(args: list[str], limit: float | None = None) -> subprocess.CompletedPro
     try:
         return subprocess.run(["sf", *args], capture_output=True, text=True, timeout=limit or READ_SECONDS)
     except FileNotFoundError:
-        raise BuildError("The Salesforce CLI (sf) is not installed here. In claude.ai chat, run the build with --dry-run --chat "
-                         "and send its requests through the Salesforce connector (references/chat-build.md).")
+        raise BuildError("The Salesforce CLI (sf) is not installed here. In claude.ai chat the connector does it: python3 "
+                         f"{pathlib.Path(__file__).resolve().parent / 'buildtemplate.py'} <plan.json> --dry-run --chat --out build-requests.json, which prints each request to send.")
 
 
 def _sf(args: list[str], limit: float | None = None) -> dict:

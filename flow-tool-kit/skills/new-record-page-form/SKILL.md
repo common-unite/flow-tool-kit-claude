@@ -1,6 +1,6 @@
 ---
 name: new-record-page-form
-description: Puts a simple form or record display on a Lightning record page or an Experience Cloud page with Flow Tool Kit's own form component, with no Flow, code or Dynamic Forms: a Contact Us form that creates a Case, a mailing-list signup that creates a Lead, account details on a site page. Use for "put the Volunteer Profile form on the Contact page" or "add a contact form to the site".
+description: Puts a simple form or record display on a Lightning record page or an Experience Cloud page with Flow Tool Kit's own form component, with no Flow, code or Dynamic Forms (a Contact Us form that creates a Case, a mailing-list signup that creates a Lead, account details on a site page). Use for "put the Volunteer Profile form on the Contact page" or "add a contact form to the site".
 ---
 
 # New Record Page Form

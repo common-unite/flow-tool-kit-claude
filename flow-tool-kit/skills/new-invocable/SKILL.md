@@ -1,6 +1,6 @@
 ---
 name: new-invocable
-description: Builds an Invocable Action, the Apex class a flow calls as an Action, with its test class, for a step Flow cannot do well: totals from an aggregate query, text parsing, sorting or matching across many records, or a call to an outside service. Use for "an invocable" or "an Apex action for my flow".
+description: Builds an Invocable Action, the Apex class a flow calls as an Action, with its test class, for a step Flow cannot do well, such as totals from an aggregate query, text parsing, sorting or matching across many records, or a call to an outside service. Use for "an invocable" or "an Apex action for my flow".
 ---
 
 # New Invocable Action

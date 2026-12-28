@@ -14,8 +14,8 @@ import chatbuild as cb
 
 QUERY = ("query WhichOrg {{ uiapi {{ currentUser {{ Id {name}: Username {{ value }} Name {{ value }} }} "
          "query {{ Organization(first: 1) {{ edges {{ node {{ Id Name {{ value }} IsSandbox {{ value }} NamespacePrefix {{ value }} }} }} }} }} }} }}")
-SIGNS_IN, NOT_SAID, UNCHECKED = "The build signs in as ", "Your library does not say which user it was synced as", "I could not check which user the connector is signed in as"
-COVERS = "your yes covers it as whoever is signed in"
+UNSURE = ". If your org does not say who is signed in, it is still made, and I tell you."
+UNCHECKED = "I could not check which user the connector is signed in as"
 UNREAD = "unread"  # in state["as_user"]: the user could not be checked, which the yes covers and the reply says
 FLAG = "says_who"  # in a file that a yes writes from: its org read says the user too. An email's file does not have it yet
 
@@ -52,31 +52,28 @@ def refused(answer) -> bool:
 
 
 def before(me: dict | None) -> str:
-    """The line the person sees before the yes. me: fromlibrary.owner, None where no library says who that would be. One yes covers a user nobody could read: it is said here, never asked about after."""
-    if not (me or {}).get("people"):
-        return f"{NOT_SAID if me else UNCHECKED}: {COVERS}, and I tell you who that was. In another org I stop and write nothing."
-    return f"{SIGNS_IN}{me['said']}. In another org I stop, and as another user I ask you first. When your org does not say which user it is, {COVERS}, and I tell you."
+    """The statement of the question that says who it is made as. me: fromlibrary.owner, None where no library says who that would be: a yes covers a user nobody could read, and the reply names them."""
+    return f"It is made as {me['said'].partition(', the account')[0]}{UNSURE}" if (me or {}).get("people") else "It is made as whoever the connector is signed in as, and I tell you who that was."
 
 
 def named(user: dict) -> str:
     return f"{user.get('Name')} ({user.get('Username')})"
 
 
-def another_user(state: dict, user: dict | None) -> str | None:
+def another_user(state: dict, user: dict | None) -> tuple | None:
     """The question when the connector is signed in as somebody the yes did not name. None when it is that user, when none was named, and when nobody could read it: the yes covers that."""
-    import madesofar
     me = (state.get("from_library") or {}).get("me") or {}
     if not user:
         state.pop("signed_in", None)
         state["as_user"] = UNREAD
         return None
-    state["signed_in"], org = user, state.get("org") or state["namespace_check"].get("name")
+    state["signed_in"] = user
     known = {str(x)[:15] for x in [*(me.get("people") or []), state.get("as_user")] if x and x != UNREAD}
     if not me.get("people") or str(user["Id"])[:15] in known:
         state["as_user"] = user["Id"]
         return None
     state["as_user"] = user["Id"]
-    return f"This build was to sign in as {me['said']}, and the connector is signed in to {org} as {named(user)}. {madesofar.said(state)} Shall I build it as {named(user)}?"
+    return [f"This was to be made as {me['said']}, and the connector is signed in as {named(user)}."], "go on", f"as {named(user)}"
 
 
 def after(state: dict) -> str:

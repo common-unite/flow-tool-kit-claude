@@ -11,6 +11,7 @@ import re
 
 from . import built, commonshape, conditions, consistency, fieldfit, planrules, requiredness, sensitive
 import copyrules  # noqa: E402  the shared lib: the words a page and a section need, read by the build too (issue 726)
+import buildlist  # noqa: E402  who the plan says fills the form in
 import availability  # noqa: E402  the shared lib: the window and format checks (issue 544)
 import readtext  # noqa: E402  the shared lib (on the path through built): a source's words, plain and with no note about the read
 
@@ -515,7 +516,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 errors.append(f"anonymous survey: {key} is on; a partial save records who saved and emails a named address, so leave it off")
         if any(f.get("control") in ("FileUpload", "ImageUpload") for f in fields):
             warnings.append("anonymous survey: a file upload can identify the respondent; leave it off or tell respondents")
-        if (intake.get("audience") or "").lower() not in ("guest", "guests", "public guests", "public"):
+        if set(buildlist.who(plan)) - {"guest"}:
             warnings.append("anonymous survey: only a public site's guest link keeps respondents anonymous; signed-in users are recorded as Created By")
     return errors, sorted(set(warnings), key=warnings.index)
 

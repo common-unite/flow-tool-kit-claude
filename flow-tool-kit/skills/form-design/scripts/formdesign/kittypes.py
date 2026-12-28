@@ -14,7 +14,7 @@ from __future__ import annotations
 import difflib
 import re
 
-from . import boards, nodes, planrules
+from . import boards, dslimits, nodes, planrules
 
 ANY = ("any",)
 # Keys a plan's banner holds for the run and build-template that are not Banner props: image false drops the photo,
@@ -305,7 +305,7 @@ def problems(plan: dict, base, types: KitTypes) -> tuple[list[str], list[str]]:
         where = f"page {p + 1}, section {s + 1}, field {field.get('label', '')!r}"
         control = field.get("control")
         if control not in types.components:
-            errors.append(f"{where}: control {control!r} is not a component in the kit{_suggest(str(control), types.components)}")
+            errors.append(f"{where}: control {control!r} is not a component in the kit{dslimits.controls(control, _suggest(str(control), types.components))}")
             continue
         try:
             node = boards.control_node(field)

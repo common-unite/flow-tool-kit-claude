@@ -24,7 +24,7 @@ The build stops while one is missing, because the package shows nothing for an u
 
 ## Pictures
 
-The plan's `assets` name public Asset Files or, for the logo and banner, `https://` links. In Claude Code brand-kit loads them, asked first, from the kit's pictures; the name is this org's, and the build looks up each file's own prefix. **Chat never uploads pictures: it tells you to upload them as Asset Files and assign them on the Images tab.** A picture the org lacks, and what each surface does then: headers-and-brand.md, The logo.
+The plan's `assets` name public Asset Files or, for the logo and banner, `https://` links. In Claude Code brand-kit loads them, asked first, from the kit's pictures; the name is this org's, and the build looks up each file's own prefix. **Chat never uploads pictures: it tells you to upload them as Asset Files and assign them on the Images tab.** A picture the org lacks, and what each surface does then: `headers-and-brand.md` (SKILL.md, step 4), A picture the design draws and this org does not have.
 
 ## Each specialist check is recorded in the plan
 

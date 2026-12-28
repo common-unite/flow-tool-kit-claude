@@ -61,6 +61,7 @@ import kitroute  # noqa: E402  how a command is printed
 import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import picturecheck  # noqa: E402
 import siblings  # noqa: E402
+import onequestion  # noqa: E402  the one place that words a question
 import theirreply  # noqa: E402  only a plain yes writes in an org
 
 API = "v62.0"
@@ -214,7 +215,7 @@ def org_said(who):
 
 def signs_in(who):
     which = builder("whichorg")
-    return f"Signed in as {which.named(who['User'])}." if who.get("User") else f"{which.UNCHECKED}: {which.COVERS}."
+    return f"Signed in as {which.named(who['User'])}." if who.get("User") else f"{which.UNCHECKED}, so it is written as whoever that is."
 
 
 def collect(org):
@@ -558,7 +559,7 @@ def said_writes(ops, names=None):
                 lines += [f"  The new pictures, in the library's {new}folder {where}: {called(put)}"] if put else []
         if op["op"] == "style_defaults":
             field = lambda name: re.sub(r"^FlowToolKit__|__c$", "", name).replace("_", " ")
-            lines.append("  Org-wide, on every form with no style of its own: " + "; ".join(f"{field(k)} {v}" for k, v in op["fields"].items() if k != "SetupOwnerId"))
+            lines.append("  Org-wide, on every form with no style of its own: " + ", ".join(field(k) for k in op["fields"] if k != "SetupOwnerId"))
     return lines
 
 
@@ -569,7 +570,7 @@ def waits(a, ops, names, manifest, who, command, through="", then=None):
         return None
     where = builder("chatbuild").org_words(who, None)
     now = theirreply.mark({k: who.get(k) for k in ("Id", "Name", "IsSandbox")}, (who.get("User") or {}).get("Id"), writes, names, manifest)
-    wait = theirreply.waits(a, [f"What this writes in {where}{through}. {signs_in(who)}", *said_writes(writes, names)], f"Shall I write this in {where}?", command, now, f"write in {where} what is listed")
+    wait = theirreply.waits(a, onequestion.put([signs_in(who), *said_writes(writes, names)], "write", "this", f"{where}{through}", of=("pictures", "styles", "brand")), command, now)
     return (wait[0], [*wait[1], *then(now)]) if wait and then and any("--draft=" in x for x in wait[1]) else wait
 
 

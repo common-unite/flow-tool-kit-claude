@@ -15,6 +15,7 @@ Edits apply in order. All of them apply or none does: one that cannot be applied
 from __future__ import annotations
 
 import copy
+import difflib
 import json
 import pathlib
 import re
@@ -106,8 +107,13 @@ def _field(plan: dict, source_id: str, path: str) -> tuple[list, int]:
     holders = [s.get("fields") or [] for p in plan.get("pages") or [] for s in p.get("sections") or []]
     holders += [(f.get("repeater") or {}).get("columns") or [] for _, _, f in conditions.iter_fields(plan)]
     found = [(h, i) for h in holders for i, item in enumerate(h) if isinstance(item, dict) and item.get("source_id") == source_id]
+    if not found:  # its words on the form, when one question alone has them
+        found = [(h, i) for h in holders for i, item in enumerate(h) if isinstance(item, dict) and str(item.get("label") or "").strip().casefold() == source_id.strip().casefold()]
     if len(found) != 1:
-        raise EditError(f"{path!r}: {len(found)} fields have the source_id {source_id!r}, not one")
+        there = [f"{item['source_id']} ({item.get('label')})" for h in holders for item in h if isinstance(item, dict) and item.get("source_id")]
+        near = difflib.get_close_matches(source_id.casefold(), [x.casefold() for x in there], n=5, cutoff=0.3)
+        some = [x for x in there if x.casefold() in near] or there[:12]
+        raise EditError(f"{path!r}: {len(found) or 'no'} question{'s have' if len(found) > 1 else ' has'} the id {source_id!r}. {'The nearest' if near else 'There are'}: {', '.join(some) or 'none'}")
     return found[0]
 
 

@@ -22,8 +22,7 @@ import pathlib
 import re
 
 STATE = "ftk-settings.json"
-HEAD = ("Changed since the canvas you approved, and not drawn on it (to see them there first, redraw the canvas and publish it "
-        "before you answer):")
+HEAD = "Changed since the canvas, and not drawn on it: "
 PAGE_TEXTS = {"Page_Label__c": "label", "Description__c": "description", "Details__c": "text"}
 SECTION_TEXTS = {"Header_Subtitle__c": "subtitle", "rich_text": "text"}
 TEMPLATE_TEXTS = {"Name": "name", "Template_Header_Text__c": "header text"}
@@ -56,7 +55,7 @@ def drawn(plan_path: pathlib.Path, plan: dict) -> dict | None:
 
 def unnamed(plan: dict, drawn: dict) -> list[str]:
     """Each setting that is not the one the canvas was drawn with, where `lines` has no words for it: a yes that names a drawing is a yes to that drawing alone (issue 784). What was read from the org or
-    the library since is none: what the build reuses is held against the canvas on its own (approvedlist.not_named)."""
+    the library since is none: what the build reuses is held against the canvas on its own."""
     import whatiswritten  # the shared folder is on the path: buildtemplate puts it there
     out: list[str] = []
 
@@ -266,9 +265,9 @@ def after_build(plan_path: pathlib.Path) -> list[str] | None:
 
 
 def lines(plan_path: pathlib.Path, plan: dict, before: dict | None = None, whole: bool = False) -> list[str]:
-    """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn. `before`: that drawing with what the yes gave (yesgives)."""
+    """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn. `before`: that drawing with what they gave beside "build it" (yesgives)."""
     before = before or drawn(plan_path, plan)
     found = changes(as_reused(before, plan), plan) if before is not None else []
     if whole and not found and before is not None:  # for a yes that names this drawing: every setting of it
         found = unnamed(plan, as_reused(before, plan))
-    return [HEAD, *(f"- {line}" for line in found)] if found else []
+    return [HEAD + "; ".join(x.rstrip(".") for x in found) + "."] if found else []

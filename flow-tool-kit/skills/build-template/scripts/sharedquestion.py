@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 
+import onequestion  # the shared folder is on the path: chatbuild puts it there
 import orgdesign
 import orgrows
 import reusedcomponent
@@ -251,7 +252,7 @@ def asked(plan: dict, rows: list, library, now: dict) -> list[str]:
     if closed := unread(plan, rows, library, now):
         what = " and ".join(closed)
         return [*out, f"I could not read from your org what {what} {'asks' if len(closed) == 1 else 'ask'} now, so I offer no copy: a question could be missing from it.",
-                f"What I can do is change {one}, so that every form that uses {'it' if len(names) == 1 else 'them'} changes too. Shall I do that, or stop here?"]
+                *onequestion.put(["On a no, nothing is changed."], "change", f"{one}, for every form that uses {'it' if len(names) == 1 else 'them'}")["text"].split("\n")]
     return [*out, *beside(plan, rows, library, now), f"There are two ways:\n1. Change {one}, so that every form that uses {'it' if len(names) == 1 else 'them'} changes too.\n2. Copy {'its' if len(names) == 1 else 'their'} questions onto {own} and change "
             f"only this form. A later change to {one} then does not reach it.", "Which one do you want?"]
 

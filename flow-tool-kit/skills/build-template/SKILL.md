@@ -1,6 +1,6 @@
 ---
 name: build-template
-description: Builds a Flow Tool Kit form design (plan.json) into a draft Form Template in a Salesforce org, or rebuilds it when the plan changes. Use once a form design is approved.
+description: Builds a Flow Tool Kit form design (plan.json) into a draft Form Template in a Salesforce org, or rebuilds it when it changes. Use when asked to build one.
 ---
 
 # Build Template
@@ -71,12 +71,12 @@ Anything it cannot build exactly stops the build with a list of what to fix in t
    ```
 
    - **Without `--asked` it exits 4 (asked: not a failure, nothing to fix, retry or work around)** and prints `ask`: the org, the form, its pages, the styles it saves, and on a rebuild what that changes, and what it empties and what stays.
-   - **What the canvas showed is what is built:** a change the build needs goes in the design and is drawn before the question, never made after the yes to the canvas.
+   - **What the canvas showed is what is built:** a change the build needs goes in the design and is drawn before the question.
    - **Give the command a 10 minute timeout:** a real build ends with the check of step 6.
 6. **Check it.** The build opens the form signed out, walks every page and rule, and compares what draws with the plan ([references/rendered-check.md](references/rendered-check.md), before the first build). **Open the reply with the report's `result` line, every time**, beside the round trip's count, and name every problem and everything not verified.
    - **Passed** is the only result called done.
    - **Failed** (the command exits 1): the records are written and the form is wrong. Fix what it names and rebuild. Never call that draft built.
-   - **Not verified:** say so first, then the report's `before_you_share_it` steps ("Check it in Preview Form before you share it: ...").
+   - **Not verified:** say so first, then the report's `before_you_share_it` steps ("Check it in Preview Form before you share it: ..."), then its `the names and values of this build`, once.
 7. **Save what was made in the org's component library**, when it has one, with no question and no read of the org: ftk-design-system's `org_components.py add-built` (its `references/org-components.md`, What a build creates; the command is in [references/the-run.md](references/the-run.md), Then the component library).
 8. **Hand over** the report's `setup` and `handoffs`, in order: [references/after-the-build.md](references/after-the-build.md).
 

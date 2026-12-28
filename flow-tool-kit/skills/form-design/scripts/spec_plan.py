@@ -43,7 +43,7 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import agerule, billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, pastlimit, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
+from formdesign import dslimits, agerule, billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, pastlimit, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 from formdesign.corrected import ask, cut, near, refuse, word  # noqa: E402  each refusal with the lines that put it right (issue 741)
 from formdesign.placing import place_on_objects, respread, split_off  # noqa: E402,F401  one section saves to one record
@@ -57,6 +57,7 @@ import fieldmeaning  # noqa: E402  an object's name as it is compared
 import askedbefore  # noqa: E402  what the forms built here ask, and where each answer saves
 import brandlook  # noqa: E402  whose look a form has
 import chatcreates  # noqa: E402  a field that lacks some of a question's choices
+import buildlist  # noqa: E402  who fills the form in
 import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
 import orgprinciples  # noqa: E402
 import reusedcomponent  # noqa: E402  a reused component as the form really shows it (issue 674)
@@ -67,7 +68,7 @@ import patterns  # noqa: E402  a numbered copy's question as one row asks it (ro
 
 SPEC_FILE = "spec.txt"
 HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill", "open",
-        "branding", "principles", "org", "site", "build")
+        "branding", "principles", "org", "site", "build", "who")
 # The build line of a person who wants the design alone, matched whole: "yes, design then build" and "now, in the sandbox, not production" want the build, and were read as no (issue 770)
 DESIGN_ONLY = re.compile(r"^\s*(?:(?:no|none|not|not (?:yet|now|today|here)|later|maybe later|design|(?:just |only )?(?:the |a )?(?:design|canvas|draft)(?: only| alone| first)?|(?:do not|don.t|no) build(?: it)?(?: yet| now)?|"
                          r"nothing(?: yet)?)[\s,;:.]*)+$", re.I)
@@ -80,17 +81,7 @@ NO_BRAND_LINE = ("no brand line: write what the one look at this Claude account'
                  "\"brand: unlisted\" (this session cannot list them; never write none for a list that was not read), or each kit as "
                  "\"brand: <its title> | own, shared or unknown | <its link>\", several with \";\" between them")
 BRAND_WAYS = ([("head", "brand", "none")], [("head", "brand", "unlisted")])  # what the list held is the chat's to say
-# A control said in one word, and the (control, variant) the plan writes
-CONTROL_WORDS = {
-    "text": ("TextInput", "standard"), "long": ("TextArea", "standard"), "textarea": ("TextArea", "standard"),
-    "email": ("FormattedInput", "email"), "phone": ("FormattedInput", "phone"), "url": ("FormattedInput", "url"),
-    "number": ("NumberInput", "standard"), "currency": ("NumberInput", "currency"), "date": ("DateInput", "standard"),
-    "select": ("Picklist", "standard"), "dropdown": ("Picklist", "standard"), "radio": ("Picklist", "radio"),
-    "buttons": ("Picklist", "radiobuttons"), "multi": ("MultiPicklist", "multiselectcheckbox"),
-    "checkboxes": ("MultiPicklist", "multiselectcheckbox"), "checkbox": ("Checkbox", "standard"),
-    "consent": ("Checkbox", "attestation"), "file": ("FileUpload", "standard"), "image": ("ImageUpload", "standard"),
-    "signature": ("SignaturePad", "standard"),
-}
+CONTROL_WORDS = dslimits.CONTROL_WORDS
 CHOICE_CONTROLS = ("Picklist", "MultiPicklist")
 # The rarer words (references/spec-more.md): a lookup or Record Picker question, and a section drawn as a placeholder that
 # build-flow-section or build-custom-lwc builds after the template (plan-pages-fields.md, Component_Type__c)
@@ -340,6 +331,10 @@ def prefill_as(pairs: list, pair: str, right: str | None) -> tuple:
     return corrected.head("prefill", "; ".join(left) or None)
 
 
+SETTINGS = (f"A question takes: a control ({', '.join(CONTROL_WORDS)}, or <Control>/<variant>), req, opt, always, show when <question> = <value>, field <ApiName>, new [<ApiName>], label <text>, "
+            "options A; B; C, statement <a consent's words>, lookup <Object>, picker <Object>, filter <Field> = <value>, asked \"<their words>\"")
+
+
 def question_opts(q: dict, errors: list) -> dict:
     """A question line's settings: control, field, req or opt, a show rule or always, label, options."""
     out: dict = {}
@@ -382,7 +377,7 @@ def question_opts(q: dict, errors: list) -> dict:
             else:
                 out["filter"] = pairs
         else:
-            errors.append(refuse(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md and spec-more.md)", corrected.setting(
+            errors.append(refuse(f"line {q['line']}: {word!r} is not a question setting. {SETTINGS}", corrected.setting(
                 q["line"], word, [*CONTROL_WORDS, "required", "optional", "always", "new"], ("label", "options", "field", "filter", "lookup", "picker", "new", "asked", "statement"))))
     return out
 
@@ -438,6 +433,13 @@ def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
             return patterns.best_section(asks) == want[0] and (want[1] in (None, "second_address") or patterns.variant_of(want[0], asks) == want[1])
         readers.append((section, known, words, kinds, is_it))
 
+    def is_its_kind(section, known, words) -> list:
+        """`common signature guardian` over the source's one plain "Signature", or `common contact` over its "Parent or guardian": the spec's own word says whose it is, so the source's title need not.
+        One that another line of the spec reads stays that line's."""
+        reads = "second_person" if known["id"] == "contact" else known["id"] if words[1:] == ["guardian"] else None
+        others = [r[4] for r in readers if r[0] is not section]
+        return [key for key in groups if reads and key not in used and heads(key) and patterns.best_section({"Header_Title__c": title_of[key], "fields": groups[key]}) == reads and not any(other(key) for other in others)]
+
     def heads(key) -> bool:  # a whole page of a source is never taken for one section on its questions alone: a described form's pages are its sections
         return brief or (nodes.get(key) or {}).get("tag") != "page"
 
@@ -465,7 +467,7 @@ def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
                 first_of[id(section)] = (left, next((f for f, _ in left if f), None))
                 spec.said.append(f"line {q['line']}: {str(field.get('label')).strip()!r} ({field.get('id')}) is asked in the source's {title_of[key]!r}, so it is on that section, not on the respondent's")
     for section, known, words, kinds, is_it in sorted(readers, key=lambda r: id(r[0]) in several):
-        hits = [""] if id(section) in carved else takes(section, is_it)
+        hits = [""] if id(section) in carved else takes(section, is_it) or is_its_kind(section, known, [w.lower() for w in words])
         (lines, first), fill = first_of[id(section)], carved.get(id(section))
         home = starter_plan.place_of(first, nodes)[0] if first else None
         usual = hits
@@ -883,6 +885,9 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             node = {"id": sid, "tag": "section", "parent_id": f"spec-p{p + 1}", "label": title}
             if not section["title"]:
                 node["grouped_by_run"] = True  # the person named no section here: the run groups its questions
+            named = next((o.lower().split()[1:] for o in section["opts"] if o.lower().split()[:1] == ["common"]), [])
+            if named:  # whose answers these are is the spec's word, kept for each later read of the plan (patterns.named_as)
+                node["common_said"] = " ".join(named[:1] if patterns.consent_kinds(named) else named)
             settings = section["settings"]
             if settings.get("repeat") in ("repeater", "table"):
                 group = repeat_of.get(id(section)) or {}
@@ -968,7 +973,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         build_in = firstdraw.build_in((library or {}).get("index"), config, org_id)
         if org_kind:
             done[0]["intake"]["org_kind"] = org_kind
-        if unresolved:  # no other org's settings are this form's (canvas_state.org_entry), and the reply says it is not checked (firstdraw.target)
+        if unresolved:  # no other org's settings are this form's (canvas_state.org_entry), and the reply says it is not checked (firstdraw.not_checked)
             done[0]["intake"]["org_unresolved"] = True
         elif build_in and build_in["name"]:
             done[0]["intake"]["build_in"] = {k: v for k, v in build_in.items() if k != "says"}  # never its connector: the canvas carries the plan
@@ -1713,10 +1718,15 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     for i, (_, entry) in entries.items():  # a rule names its question's field as the spec left it
         for rule in controller.reading(plan["pages"], i, [], frozenset()):
             rule["field"] = entry.get("field")
-    if DESIGN_ONLY.match(spec.head.get("build") or ""):  # they want the design alone, so no reply asks to build it (issue 770)
+    if DESIGN_ONLY.match(spec.head.get("build") or ""):  # they want the design alone, so no reply says how to have it built (issue 770)
         plan["intake"]["design_only"] = True
     if spec.head.get("site"):  # where the form goes, which only Claude Code puts it on (tocreate.handed)
         plan["intake"]["site"] = spec.head["site"].strip()
+    if spec.head.get("who"):  # who fills it in, in the person's words; a description says it itself (starter_plan)
+        plan["intake"]["audience"] = said_by = buildlist.audience_in(spec.head["who"]) or spec.head["who"].strip()
+        if not buildlist.who({"intake": {"audience": said_by}}):
+            errors.append(refuse(f"who: {said_by!r} does not say whether they are signed in: write \"signed-in people\", \"members\", \"staff\" or \"the public\" when the person said it, else take the line out",
+                                 [corrected.head("who", None)]))
     if spec.payment:
         plan["payment"] = {"required": False, "later": True} if spec.payment == "later" else {"required": True}
         if spec.payment not in ("always", "later"):
@@ -1763,10 +1773,6 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         plan["decisions"].append({"what": f"The form creates or updates {', '.join(objects)} (intake.objects)", "why": "The spec's objects line"})
     plan["decisions"][0] = {"what": "Plan expanded from the compact spec: its pages, sections, titles and choices; the rest derived from the source",
                             "why": "Chat writes only what needs judgement; spec_plan.py derives widths, blocks, emails and defaults"}
-    named = {id(s) for s in spec.sections() for o in s["opts"] if o.lower().split() == ["common", "second_person", "participant"]}
-    if named:  # the spec's word for who takes part, kept for each later read of the plan (commonshape.mark)
-        plan["spec"] = {"participants": [s["component"] for _, s in plan_sections(plan) if s.get("component") and any(
-            f.get("source_id") in placed and id(placed[f["source_id"]][0]) in named for f in s["fields"][:1])]}
     ladder.settle_people(plan, {i for i, (_, _, s) in placed.items() if "new" in s}, {i for i, (_, _, s) in placed.items() if s.keys() & {"control", "options"}})  # the parent's own fields before their object: at the draw they came too late (issue 741)
     place_on_objects(plan)
     if library is not None and library.get("principles") is not None:
@@ -1810,7 +1816,7 @@ def shown_for_now(plan: dict, said: list) -> None:
         rules.setdefault(r["source_rule"], []).append(f"{r['label']!r}" + (f" ({r['which']})" if r["what"] == "question" else ""))
     for words, names in rules.items():
         line = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} shown to everyone for now: the source shows {'it' if len(names) == 1 else 'them'} only when {words}"
-        said.append(f"{line}, and no rule could be written from that. The reply says so")
+        said.append(f"{line}, and no rule could be written from that. A part nobody types in shows once it is filled in instead. The reply or its board says which")
         plan.setdefault("decisions", []).append({"what": line, "why": "Its rule could not be written, and nobody chose this: the reply says it and the person decides"})
 
 
@@ -1820,7 +1826,7 @@ def said_new(plan: dict, placed: dict) -> dict:
     sections = [s["component"] for _, s in plan_sections(plan) if s.get("component") and any(
         placed[f["source_id"]][0]["settings"].get("new") for f in s["fields"][:1] if f.get("source_id") in placed)]
     labels = {f.get("source_id"): f.get("label") for _, s in plan_sections(plan) for f in s["fields"] if f.get("new_field")}
-    found = {"participants": (plan.get("spec") or {}).get("participants"), "new_sections": sections, "new_fields": [i for i, (_, _, settings) in placed.items() if settings.get("new") == "" and i in labels],
+    found = {"new_sections": sections, "new_fields": [i for i, (_, _, settings) in placed.items() if settings.get("new") == "" and i in labels],
              "asked": {i: settings["asked"] for i, (_, _, settings) in placed.items()
                        if settings.get("asked") and i in labels and _plain(settings["asked"]) != _plain(labels[i])}}
     return {k: v for k, v in found.items() if v}
@@ -2124,6 +2130,9 @@ def main(argv=None) -> int:
         return match_again(folder / "plan.json", args.rematch)
     if not args.spec:
         ap.error("--spec is required")
+    if not (folder / "ir.json").is_file():
+        print(f"STOP: {firstdraw.no_read(folder)}", file=sys.stderr)
+        return 2
     try:
         ir = json.loads((folder / "ir.json").read_text())
         text = sys.stdin.read() if args.spec == "-" else pathlib.Path(args.spec).read_text()
@@ -2186,7 +2195,7 @@ def main(argv=None) -> int:
             path = fixed
             path.write_text(right)
             print("Stopped. Nothing was written or drawn but the corrected spec.")
-            print(f"CORRECTED: {path} is this spec with every FIX above" + (", checked: run this same command with --spec on that file, and say what changed with the draft." if not left else
+            print(f"CORRECTED: {path} is this spec with every FIX above" + (", checked: run this same command with --spec on that file." if not left else
                   ". Before you run this same command with --spec on that file, settle these in it:"))
             for e in left:
                 print(f"  {e}")

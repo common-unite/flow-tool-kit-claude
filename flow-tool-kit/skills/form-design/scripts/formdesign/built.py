@@ -233,6 +233,14 @@ def picture_notes(plan: dict, images: dict | None = None) -> list[str]:
     return notes
 
 
+def pictures_short(plan: dict, notes: list) -> str:
+    """The same in the reply's few words."""
+    if notes == [NO_KIT_BANNER]:
+        return "Your brand kit has no banner picture, so the form shows a photo of a forest at the top."
+    waits = [_header().WORD[role] for role, state in pictures(plan).items() if state != "none"]
+    return f"Your {' and '.join(waits) or 'picture'} {'goes' if len(waits) < 2 else 'go'} on the form in a step of {'its' if len(waits) < 2 else 'their'} own, after the build."
+
+
 def part_label(field: dict) -> str | None:
     """An address part's label as the form shows it (flowFormFieldAddress.js 235 to 340): the label the build writes, as plain
     text. With none the form shows the field's own Salesforce label, which a plan does not hold."""

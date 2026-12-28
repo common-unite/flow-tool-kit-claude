@@ -35,7 +35,7 @@ form-design draws each match as a suggestion over a section it leaves new (`libr
 
 - **A match of 80% or more is the recommendation, and a plain yes reuses it:** the question names the component, its score, the questions it adds and every optional one it makes required.
 - **"Build Address new" in place of a yes:** run the same command again with `--new "Address"` (once for each), and ask the question it prints; with `--asked`, give the same `--new`.
-- **A weaker match** is only named ("Reuse your Home address for Address?") and built new. They name it in place of a yes: the same command with `--reuse <names>` (the component's name or label) and no `--asked`, and the question it prints; its yes goes with both.
+- **A weaker match** is only named, and its section is built new. They name it when they say build it: the same command with `--reuse <names>` (the component's name or label) and no `--asked`, and the question it prints; its yes goes with both.
 - **A form that is in the org already** keeps its sections: there every match is only named.
 
 ## A drawn plan is checked and redrawn first

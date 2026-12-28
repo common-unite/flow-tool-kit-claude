@@ -342,6 +342,10 @@ def record(before: dict, given: list, plan: dict, ir: dict | None = None) -> Non
     """Write on the edited `plan` what its edits asked for. `before` is the design as it was drawn, `stamped`, and `plan` was edited from that."""
     now, made = before, []
     _restamp(before, plan)
+    had = {(what, ident): part.get("condition") for what, ident, part in parts(before)}
+    for what, ident, part in parts(plan):  # a rule this message asks for is the person's own (planrules.persons_rule)
+        if isinstance(part.get("condition"), dict) and part["condition"] != had.get((what, ident)):
+            part["condition"]["asked"] = True
     for edit in given:
         direct = _direct(now, edit)
         then = _restamp(before, editing.apply(now, [edit])[0])

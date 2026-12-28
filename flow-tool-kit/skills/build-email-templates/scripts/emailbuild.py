@@ -45,12 +45,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
 os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
 sys.path.insert(0, _SHARED_LIB)
+import buildlist  # noqa: E402  who the design says fills it in
 import addresses  # noqa: E402  the one reader and validator of an email address
 import recordid  # noqa: E402
 import orgread  # noqa: E402  whether a saved answer is a whole one
 import staffflow as sf  # noqa: E402  which flow of the org is a form's staff notice, and the one this skill makes
 from staffflow import soql_text, staff_flow_xml  # noqa: E402
 import brandvalues  # noqa: E402  what each value of a brand kit may be
+import buildlist  # noqa: E402  who the plan says fills the form in
 import brandlook  # noqa: E402  which of the plan's styles are the form's, shared with form-design and build-template
 import siblings  # noqa: E402  build-template's scripts, used where they are
 import brandimages  # noqa: E402  this org's names for the brand kit's pictures
@@ -409,9 +411,9 @@ def check_plan_uses(plan: dict, emails: dict) -> list:
         out.append(("error", "emails.resume serves only the stages-mode Email me a resume link button; on an ordinary form with "
                              "Save Progress, design it as emails.saved"))
     if flags["stages"] and not emails.get("resume"):
-        out.append(("warning", "stages mode with no emails.resume: the package sends its built-in resume email"))
+        out.append(("warning", "with no emails.resume, people who come back to a form they saved get Flow Tool Kit's own email"))
     if flags["save"] and not flags["stages"] and not emails.get("saved"):
-        out.append(("warning", "Save Progress is on with no emails.saved: the package sends its built-in Save Progress email"))
+        out.append(("warning", "with no emails.saved, people who save the form get Flow Tool Kit's own email"))
     if emails.get("confirmation"):
         if flags["anonymous"]:
             out.append(("warning", "an anonymous submission gets no confirmation email: the package skips it when Anonymous is ticked"))
@@ -587,8 +589,8 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
         style = resolve_style(plan, kit_style)
         head = {**kit_head, **(emails.get("letterhead") or {})}
         assets = {**kit_assets, **(plan.get("assets") or {})}
-        local = [("warning", f"{slug}: the brand kit's {role} is not loaded in this org yet, so the emails show none. Load it first (brand-kit, asked first), "
-                             "then build again") for role in ("logo", "banner") if role in (brand.get("images") or {}) and not assets.get(role)]
+        local = [("warning", f"{slug}: the brand kit's {role} is not loaded in this org yet, so the emails show none. Ask me to load it first (brand-kit), "
+                             "and I make them again") for role in ("logo", "banner") if role in (brand.get("images") or {}) and not assets.get(role)]
         images = {role: asset_url(assets.get(role), org, local, f"{slug}: assets.{role}") for role in ("logo", "banner")}
         local += check_plan_uses(plan, emails)
         local += check_contrast(style, slug)
@@ -683,7 +685,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
         made = plan.get("build") or {}
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,
-                      "audience": (plan.get("intake") or {}).get("audience"),  # who fills it in, for what they need (chatemail.py)
+                      "guests": buildlist.public_said(plan),  # somebody said that people who are not signed in fill it in, for what they need (chatemail.py).
                       "permission_set": (made.get("chat_permission_set") or {}).get("Name"),
                       "attach_pdf": bool(tpl.get("Attach_PDF_Confirmation__c"))})
     problems += [("error", f"one field cannot show two answers: {said}. Merge one of them only, or build with --no-list-field")
@@ -792,6 +794,16 @@ def write_if_changed(path: str, text: str) -> bool:
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     return True
+
+
+def warnings_said(summary: dict) -> list[str]:
+    """The warnings as a person reads them: "emails.confirmation" is the confirmation email, and a plan's folder names nothing they know (issue 828)."""
+    slugs = "|".join(re.escape(str(f["slug"])) for f in summary.get("form_templates") or [] if f.get("slug"))
+
+    def named(m) -> str:
+        email = USES[m[1]]["what"].partition(" (")[0].lower() if m[1] in USES else ""
+        return m[0] if not email else ("" if m.start() else "The ") + email + (f"'s {m[2]}" if m[2] else "")
+    return [re.sub(r"\bemails\.(\w+)(?:\.(\w+))?", named, re.sub(rf"^(?:{slugs}): ", "", str(w)) if slugs else str(w)) for w in summary.get("warnings") or []]
 
 
 def report(problems: list) -> int:

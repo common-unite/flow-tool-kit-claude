@@ -64,10 +64,11 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the parts of an address, each a text field of its own
+import onequestion  # noqa: E402  the one place that words a question
 import stopfirst  # noqa: E402  why it stopped, in the first line
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's words
 import cardstop  # noqa: E402  no field is made for a card's details (issue 743)
-import buildlist  # noqa: E402  the audience a design starts with before anybody said one
+import buildlist  # noqa: E402  who the plan says fills it in
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
 from addressparts import permission_field  # noqa: E402  an address part's access is its compound field's (issue 693)
 import chatcreates  # noqa: E402  what a single new field cannot be, said before it is promised (issue 705)
@@ -384,37 +385,24 @@ def meaning_stop(errors: list[str]) -> str:
 
 def ask(plan: dict, rows: list[dict], permission_set: str | None = None) -> str:
     """The one question, asked in its own message before any field is created; the person's yes comes in a later one."""
-    added = "".join((f"\n- {r['label']}: add {', '.join(r['values'])} to {r['field']}, on {r['object']}" if r["values"] else "") +
-                    (f"\n- {r['label']}: offer {', '.join(r['record_type_only'])} to the record type the form uses ({r['field']}, on {r['object']}, "
-                     "already has it)" if r["record_type_only"] else "") for r in added_values(plan))
-    choices = f"These choices are added to fields your org already has, and to the record type the form uses:{added}" if added else ""
+    choices = [f"New choices on fields your org already has, and on the record type the form uses: {'; '.join(added)}." for added in [[
+        f"{r['label']} gets {onequestion.listed([*(r['values'] or []), *(r['record_type_only'] or [])], 12)}" for r in added_values(plan) if r["values"] or r["record_type_only"]]] if added]
     if not rows:
-        return f"This form offers choices your org does not have yet. Adding them changes your org. {choices}\nAdd these choices?" if added else ""
-    lines = [f"- {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + short_said(r) for r in rows]
-    return (f"This form needs {len(rows)} new field{'s' if len(rows) != 1 else ''} so every question is in the draft. Creating them changes "
-            f"your org: each field below, and one permission set, {permission_set_name(plan, permission_set)}, with Read and Edit on them, "
-            f"assigned to {ASSIGNED_TO}.\n" + "\n".join(lines) + "".join(f"\n{x}" for x in left_out(plan, None)) + (f"\n{choices}" if added else "") +
-            f"\nCreate these fields and the permission set, {'add these choices, ' if added else ''}and assign it?")
+        return onequestion.put(["This form offers choices your org does not have yet.", *choices], "add", "these choices")["text"] if choices else ""
+    one, left = len(rows) == 1, had_before(plan, None)
+    return onequestion.put([f"{'A new field' if one else f'{len(rows)} new fields'} for the answers: {onequestion.listed([r['label'].rstrip(' :*?') for r in rows])}.",
+                            f"A permission set, {permission_set_name(plan, permission_set).replace('_', ' ')}, that opens {'it' if one else 'them'}, assigned to {ASSIGNED_TO}.", *choices,
+                            *([f"It does not open what your org already had: {onequestion.listed([x.rstrip(' :*?') for x in left.values()], 6)}."] if left else [])],
+                           "create", "these fields and the permission set" if not one else "this field and the permission set")["text"]
 
 
-# "Anyone" alone is no guest ("anyone who rents a plot"): only anyone with the link, on the web or without signing in is (issue 679)
-GUESTS = ("guest", "public", "anonymous")
-NOT_SIGNED_IN = re.compile(r"\banyone\b[^.;]*?\b(?:with (?:the|a) link|online|on the (?:web|internet)|website|without (?:an? )?(?:account|login|signing|logging)|"
-                           r"(?:not|never) (?:signed|logged|signing|logging))\b|^\W*anyone\W*$")
-
-
-ANYBODY = "the people who fill in the form"  # no audience the plan names
+ANYBODY = "the people who fill in the form"  # nobody said who
 
 
 def who_fills_it_in(plan: dict) -> str:
-    """The people the permission set is for, from the form's audience: never the guest user on an internal form."""
-    text = str((plan.get("intake") or {}).get("audience") or "").lower()
-    text = NOT_SIGNED_IN.sub(" guests ", text)
-    text = re.sub(r"\b(?:no|not|never|without)\b[^,.;]*", "", text)  # "internal staff, not the public" names staff only
-    found = [words for words, keys in (("the site guest user", GUESTS),
-                                       ("portal users", ("portal", "community", "member", "signed-in", "signed in")),
-                                       ("staff", ("internal", "staff", "employee", "admin"))) if any(k in text for k in keys)]
-    return " and ".join([", ".join(found[:-1]), found[-1]] if len(found) > 1 else found) or ANYBODY
+    """The people the permission set is for: never the guest user on an internal form."""
+    names = {"guest": "the site guest user", "portal": "portal users", "staff": "staff"}
+    return onequestion.listed([names[x] for x in buildlist.who(plan)]) or ANYBODY
 
 
 def had_before(plan: dict, namespace: str | None, opens=()) -> dict:
@@ -436,28 +424,20 @@ def left_out(plan: dict, namespace: str | None, opens=()) -> list[str]:
             "from a permission set they have already or in Setup."]
 
 
-def audience_said(plan: dict) -> bool:
-    """Whether somebody said who fills the form in. form-design's draw starts every form as one for "public guests", which is a safe start and nobody's word: on 2.2.114 a question told a person
-    their form was for the site guest user (issue 817)."""
-    intake = plan.get("intake") or {}
-    return who_fills_it_in(plan) != ANYBODY and not (intake.get("starter") and intake.get("audience") == buildlist.STARTS_AS)
-
-
 def set_says(form: str, plan: dict) -> str:
     """The permission set's own description: what it does. It names nobody to give it to, which is the person's to decide; the site
     guest user is said only for a form the plan says guests fill in (issue 679)."""
     return f"Read and edit on the fields the {form} form added." + (" Guests fill in this form, so the site guest user needs them too."
-                                                                    if "guest" in who_fills_it_in(plan) and audience_said(plan) else "")
+                                                                    if "guest" in buildlist.who(plan) else "")
 
 
 def for_whom(plan: dict) -> str:
     """Who the plan says fills the form in, said as the plan's words before the question names the account (issue 613: "It is
     for the site guest user." opened a question about the connected user, with nothing to say how the two meet). "" when nobody said it."""
-    if not audience_said(plan):
+    if not buildlist.who(plan):
         return ""
     who = who_fills_it_in(plan)
-    return (f"The form's plan says it is for {who}." + (" A guest user gets the set in Setup, never from chat; this question is about "
-            "signed-in people." if "guest" in who else ""))
+    return (f"The form's plan says it is for {who}." + (" Somebody who is not signed in never gets it from chat." if "guest" in who else ""))
 
 
 def permission_set_xml(label: str, entries: list[tuple[str, dict]], says: str | None = None, title: str | None = None) -> str:
@@ -761,13 +741,11 @@ def with_value(xml: str, name: str, value: str) -> str:
     return out
 
 
-def chat_file(change: str, org: str, check: dict, requests: list, ask_text: str, shall: str, name: str | None = None, keeps: str | None = None, **more) -> dict:
-    """The yes and its requests. `name`: one thing it makes that has a name of its own; None when it makes none. `keeps`: the kind of
-    thing it is, when its name takes no prefix."""
+def chat_file(change: str, org: str, check: dict, requests: list, asked: dict, offers: list = (), **more) -> dict:
+    """The question (onequestion.put, which gets the user it is made as here) and its requests."""
     import chatbuild as cb
     import whichorg
-    text = "\n".join(filter(None, [ask_text, cb.namespace_line(check, name, keeps), whichorg.before(None), shall]))
-    asked = cb.question(text)  # it says what was refused, when an answer to it was
+    asked = cb.question({**asked, "text": onequestion.with_line(asked["text"], whichorg.before(None))}, offers=offers)  # it says what was refused, when an answer to it was
     return cb.sealed({"change": change, whichorg.FLAG: True, "org": org, "namespace_check": check, "ask": asked["text"], "question": asked, "requests": requests,
                       "ids": {}, "done": [], **more})
 
@@ -820,19 +798,10 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
                         "The fields: found in the org." if len(made) > 1 else f"The field {made[0]['label']}: found in the org.", tooling=True)
         requests.append({**found, "names_of": {r["step"]: r["body"]["fullName"] for r in made}})
     rows = summary(plan, [f"{o}.{f['field']}" for o, f in able]) if names else []
-    it = "it" if len(rows) == 1 else "them"
-    return chat_file("fields", org, check, requests, f"Create {'this field' if len(rows) == 1 else f'these {len(rows)} fields'} in {org}?\n"
-                     + "\n".join(f"- {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + short_said(r) for r in rows)
-                     + f"\nNobody sees {it} until access is given, which I ask about next, on its own. Then who gets it (the permission set), "
-                       "and then building the form, each with its own yes.", f"Shall I create {it} in {org}?",
-                     name=names[0] if names else None, yes_to={
-                         "do": ["create", "add", "make"], "what": ["field", "custom field"] if len(rows) == 1 else ["fields", "custom fields"], "count": len(rows),
-                         "names": list(dict.fromkeys([rows[0]["label"], rows[0]["field_label"], rows[0]["api_name"]])) if len(rows) == 1 else [],
-                         "later": LATER_STEPS}, stored={n: stored(n, check["namespace"]) for n in names})
-
-
-# The steps after the fields that their question announces, as a yes may name them ("then carry on with access and the form", issue 627)
-LATER_STEPS = ["access", "the access", "the permission set", "permission set", "who gets it", "the form", "building the form"]
+    one, labels = len(rows) == 1, list(dict.fromkeys(r["label"].rstrip(" :*?") for r in rows))
+    asked = onequestion.put([f"{'A new field' if one else f'{len(rows)} new fields'} for the answers: {onequestion.listed(labels)}.", f"Nobody sees {'it' if one else 'them'} until access is given, which I ask about after this."],
+                            "create", "it" if one else "them", org, of=("field", "custom field") if one else ("fields", "custom fields"), names=labels if one else ())
+    return chat_file("fields", org, check, requests, asked, stored={n: stored(n, check["namespace"]) for n in names})
 
 
 def holder_reads(set_id: str) -> list[str]:
@@ -891,6 +860,20 @@ def opens(set_id: str, reader) -> tuple[list[str], list[tuple]] | None:
     if not lines:
         raise ValueError("the permission set opens nothing, so there is nothing to give: finish the access first")
     return lines, [("set", f"{cb.API}/sobjects/PermissionSet/{set_id}", whole)] + [(k, cb.get(soql.replace("{id}", set_id)), rows[k]) for k, soql in OPENS.items()]
+
+
+def in_plain(opened: list, asked: dict, namespace: str | None) -> str:
+    """Everything the set opens, in one sentence and none of it left out: a question of the form by its label, any other field by its name."""
+    import orgsets
+    fields, rest = {}, []
+    for line in opened:
+        can, _, field = line.rpartition(" ")
+        if "." in field and can in ("see", "see and change"):
+            label = asked.get(orgsets.local(field, namespace)) or onequestion.named(field.partition(".")[2])
+            fields.setdefault(can, []).append(label.rstrip(" :*?"))
+        else:
+            rest.append(line)
+    return onequestion.listed([*(f"{can} {onequestion.listed(names)}" for can, names in fields.items()), *rest])
 
 
 def holders(set_id: str, reader) -> list[dict] | None:
@@ -1113,20 +1096,16 @@ def chat_access(plan: dict, org: str, check: dict, made_file: dict | None, reade
     requests = again if have else [free_still, set_request(plan, check, name, label)]
     requests += grants(made)
     these = "this field" if len(made) == 1 else f"these {len(made)} fields"
-    start = f"Add {these} to the permission set {name}, which I made in {org}" if have else f"Create the permission set {label} (API name {name}) in {org}"
+    labels, who = onequestion.listed([r["label"].rstrip(" :*?") for r, _ in made]), held_by(people)
     other = [orgsets.title(r) for r in taken if orgsets.answers_to(r, pairs[0])]
-    beside = [f"Your org has {' and '.join(other)} already, which I did not make here and do not touch, so this one has its own name and label."] if other and not have else []
-    who = held_by(people)
-    given = f"? {said_held(who)} {'has' if len(who) == 1 else 'have'} it, and will see and fill in" if who else ", given to nobody? It opens"
-    yes_to = {"do": ["add"], "what": ["field", "access"] if len(made) == 1 else ["fields", "access"], "count": len(made),
-              "names": [made[0][0]["label"], made[0][1].split(".", 1)[-1]] if len(made) == 1 else [],
-              "where": [f"to {the}{n}" for the in ("the permission set", "the set", "") for n in ("", f" {name}" if the else name) if the or n]} if have else \
-             {"do": ["create", "make", "add"], "what": ["permission set", "set", "access"], "names": [name, label]}
-    yes_to["said"] = [f"with Read and Edit on {these} and nothing else", f"with Read and Edit on {these}", "given to nobody"]
-    out = chat_file("access", org, check, requests, f"{start}, with Read and Edit on {these} and nothing else{given}:\n"
-                    + "\n".join([*(f"- {r['label']}: {full}" for r, full in made), *left_out(plan, check["namespace"], good["opens"] if good else ()), *beside]), f"Shall I {'add' if have else 'create'} it in {org}?",
-                    name=None if have else name, keeps="A permission set", yes_to=yes_to, permission_set=name, opens=[r["label"] for r, _ in made], set_record=have,
-                    set_label=label, held_by=who)
+    left = had_before(plan, check["namespace"], good["opens"] if good else ())
+    called = orgsets.title(have) if have and have.get("Label") else (label or name).replace("_", " ")
+    says = [f"The permission set {called}, which I made before, opens {these} too: {labels}." if have else f"A new permission set, {called}, opens {these} and nothing else: {labels}.",
+            f"{said_held(who)} {'has' if len(who) == 1 else 'have'} it, and will see and fill in {these}." if who else "It is given to nobody yet.",
+            *([f"It does not open what your org already had: {onequestion.listed([x.rstrip(' :*?') for x in left.values()], 6)}."] if left else []),
+            *([f"Your org has another permission set of that name, which I do not touch, so this one has its own."] if other and not have else [])]
+    out = chat_file("access", org, check, requests, onequestion.put(says, "add" if have else "create", f"{these} to it" if have else "it", org, of=("field", "fields", "access") if have else ("permission set", "access"), names=[called]),
+                    permission_set=name, opens=[r["label"] for r, _ in made], set_record=have, set_label=label, held_by=who)
     out["ids"] = {"set": have["id"]} if have else {}
     return cb.sealed(out)
 
@@ -1137,7 +1116,7 @@ def set_request(plan: dict, check: dict, name: str, label: str) -> dict:
     form = (plan.get("template") or {}).get("Name") or "this"
     meta = {"label": label, "hasActivationRequired": False, "description": f"{set_says(form, plan)} {cb.set_mark(check['org_id'], name, check['checked'])}"}
     return {"step": "set", "kind": "create", "method": "POST", "path": METADATA_PATH, "type": "PermissionSet", "body": body("PermissionSet", name, set_xml(meta)), "waits_for": [],
-            "say": f"The permission set {name}: created.", "read_back": f"{cb.API}/sobjects/PermissionSet/{cb.whole_id('set')}?fields=" + ",".join(cb.SET_FIELDS),
+            "say": f"The permission set {label}: created.", "read_back": f"{cb.API}/sobjects/PermissionSet/{cb.whole_id('set')}?fields=" + ",".join(cb.SET_FIELDS),
             "expect": {"Name": name, "NamespacePrefix": check["namespace"], "Label": label, "Description": meta["description"]}}
 
 
@@ -1213,14 +1192,11 @@ def chat_reuse(plan: dict, org: str, check: dict, people: list[str], reader, nam
     asked = asked_fields(plan, check["namespace"])
     left = [] if check["namespace"] == N.removesuffix("__") else sorted(label for f, label in asked.items() if f not in good["opens"])
     had = held_by(good["people"])
-    text = [f"Give the permission set {orgsets.title(row)} in {org} to {', '.join(who['said'])}? Your org has it already: I did not make it in this conversation, and I change nothing "
-            "in it. I read all of it, and this is everything it lets them do:", *(f"- {line}" for line in good["lines"]), "Every one is a field this form asks, and it opens nothing else."]
-    text += [f"It does not open these fields of yours that the form also asks: {', '.join(left)}. People need access to those from somewhere else."] if left else []
-    text += [f"{said_held(had)} {'has' if len(had) == 1 else 'have'} it now." if had else "Nobody has it now.",
-             f"This form's plan says who fills it in: {who_fills_it_in(plan)}. Those are the plan's words, not the permission set's, and who gets it is yours to say. Chat gives it to "
-             f"nobody who is not signed in. Say yes for {', '.join(who['said'])}, {who['others']}, or nobody."]
-    return chat_file("reuse", org, check, requests + assignments(row["Id"], who), "\n".join(text), f"Shall I assign it to {', '.join(who['names'])} in {org}?",
-                     yes_to=yes_to_give([row["Name"], row["Label"]], who))
+    says = [f"The permission set {orgsets.title(row)} is in your org already. I did not make it in this conversation, and I change nothing in it.",
+            "It opens only fields this form asks: " + onequestion.listed([asked.get(f, f.rpartition(".")[2]).rstrip(" :*?") for f in sorted(good["opens"])], 12) + ".",
+            *([f"It does not open these, which the form also asks: {onequestion.listed([x.rstrip(' :*?') for x in left], 6)}."] if left else []), f"{said_held(had)} {'has' if len(had) == 1 else 'have'} it now." if had else "Nobody has it now.",
+            f"The form's plan says who fills it in: {who_fills_it_in(plan)}."]
+    return chat_file("reuse", org, check, requests + assignments(row["Id"], who), onequestion.put(says, "give", f"it to {onequestion.listed(who['said'])}", org, of=("permission set", "access"), names=[orgsets.title(row)]), ["named"])
 
 
 def not_found(name: str, others: list[dict]) -> str:
@@ -1280,11 +1256,10 @@ def chat_assign(plan: dict, org: str, check: dict, people: list[str], reader, na
     which = "the account this chat is connected with" if have.get("session") == cb.here() else "the account the permission set was made with"
     who = known_people(people, users, account, which)
     requests = [cb.read_again(f"opens:{k}", path, rows, "What the permission set opens: read again.") for k, path, rows in what[1]] + [users_again(who)] + assignments(have["id"], who)
-    said = ", ".join(who["said"])
     opened = {orgsets.local(str(r.get("Field")), check["namespace"]) for k, _, rows in what[1] if k == "fields" for r in rows}
-    return chat_file("assign", org, check, requests, f"Give the permission set {have['Name']} in {org} to {said}? This is everything it lets them do, read from your org:\n"
-                     + "\n".join(f"- {line}" for line in what[0]) + "".join(f"\n{x}" for x in left_out(plan, check["namespace"], opened)) + f"\n{(for_whom(plan) + ' ').lstrip()}Say yes for {said}, {who['others']}, or nobody.",
-                     f"Shall I assign it to {', '.join(who['names'])} in {org}?", yes_to=yes_to_give([have["Name"]], who),
+    says = [f"The permission set {have.get('Label') or have['Name'].replace('_', ' ')} lets people {in_plain(what[0], asked_fields(plan, check['namespace']), check['namespace'])}, and nothing more.", for_whom(plan),
+            *([f"It does not open what your org already had: {onequestion.listed([x.rstrip(' :*?') for x in left.values()], 6)}."] if (left := had_before(plan, check["namespace"], opened)) else [])]
+    return chat_file("assign", org, check, requests, onequestion.put(says, "give", f"it to {onequestion.listed(who['said'])}", org, of=("permission set", "access"), names=[have["Name"].replace("_", " ")]), ["named"],
                      gives={"set": have["Name"], "people": who["people"], "names": who["said"], "users": identities(who["users"]), "opens": what[0],  # what a yes to the whole build is held to (issue 676)
                             "own": have.get("session") == cb.here() and who["people"] == [account] and str(who["users"][0]["IsActive"]).lower() == "true"})
 
@@ -1320,20 +1295,6 @@ def assignments(set_id: str, who: dict) -> list[dict]:
     return [{"step": f"person:{n}", "kind": "create", "object": "PermissionSetAssignment", "method": "POST", "waits_for": [], "together": "assign",
              "path": f"{cb.API}/tooling/sobjects/PermissionSetAssignment", "body": {"AssigneeId": user, "PermissionSetId": set_id},
              "say": f"The permission set for {name}: added."} for n, (user, name) in enumerate(zip(who["people"], who["names"]), 1)]
-
-
-THE_ONE = ["that user", "this user", "the user", "that person", "this person", "the person"]  # the one person a question names, said back
-
-
-def yes_to_give(sets: list[str], who: dict) -> dict:
-    """What a yes to giving a set may say. The question names each person; when it names one, "that user" or "that person" can only
-    be them, so it is a yes too (a rehearsal's "yes, assign it to that user" was refused). With two or more, only their names."""
-    names = who["names"]
-    one = [*who["said"], *(f"{name} ({u['Username']})" for name, u in zip(names, who["users"])), *(u["Username"] for u in who["users"])] if len(names) == 1 else []
-    return {"do": ["assign", "give", "add", "make"], "what": ["permission set", "set", "assignment", "access"], "names": sets,
-            "who": [", ".join(names), *one, *(THE_ONE if len(names) == 1 else []),
-                    *([who["which"], "that account", "this account"] if who["own"] and len(names) == 1 else []),
-                    *([", ".join(names[:-1]) + f" and {names[-1]}", f"{names[0]} and {names[1]}"] if len(names) == 2 else [])]}
 
 
 def chat_value(plan: dict, org: str, check: dict, field: str, value: str, reader) -> dict | None:
@@ -1386,11 +1347,9 @@ def chat_value(plan: dict, org: str, check: dict, field: str, value: str, reader
                  "body": body("CustomField", f"{obj}.{name}", sent_xml), "read_back": whole,
                  "values": [cb.value_name(v) for v in after["valueSet"]["valueSetDefinition"]["value"]],
                  "say": f"The value {value} on {row['label']}: added."}]
-    out = chat_file("value", org, check, requests, f"Add the value {value} to the end of {row['label']} ({obj}.{name}) in {org}? It has "
-                    + ", ".join(cb.value_name(v) for v in listed) + ". Its whole definition is sent back with this one value added, and compared after.",
-                    f"Shall I add it in {org}?", field=name, value=value, yes_to={
-                        "do": ["add", "create", "put"], "what": ["value", "choice", "option"], "names": [value],
-                        "where": ["to the list", "to the end", "to the end of the list", "to the field", f"to {row['label']}", f"to the end of {row['label']}", f"to {name}"]})
+    asked = onequestion.put([f"{row['label']} has these choices now: {onequestion.listed([v.get('label') or cb.value_name(v) for v in listed], 12)}.", f"{value} goes at the end of the list. Nothing else of the field changes."],
+                            "add", f"{value} to {row['label']}", org, of=("value", "choice", "option"), names=[value])
+    out = chat_file("value", org, check, requests, asked, field=name, value=value)
     out["ids"] = {"value": custom}
     return cb.sealed(out)
 
@@ -1438,7 +1397,7 @@ def chat_main(args, plan: dict, only) -> int:
                 wholebuild.past(saved_rows(args.answered), args.chat, None)
             row = cb.organization(reader)
             if row is None:
-                print(json.dumps({"reads": reader.needs, "next": "run it through the connector, save what came back under its key in one JSON file, and run this "
+                print(json.dumps({"reads": reader.needs, "next": f"send it through the connector, {cb.HOW_READ}, save what came back under its key in one JSON file, and run this "
                                   "again with --rows <that file>: the org's namespace is read before anything is asked or written"}, indent=1))
                 return 0
             if made:
@@ -1451,7 +1410,7 @@ def chat_main(args, plan: dict, only) -> int:
                      chat_assign(plan, org_name, check, args.person, reader, args.named, args.permission_set) if args.chat == "assign" else
                      chat_value(plan, org_name, check, args.field, args.value, reader))
             if reader.needs or state is None:
-                print(json.dumps({"reads": reader.needs, "next": "run them all in one message, as parallel tool calls, save what came back under each key in the same file, and run "
+                print(json.dumps({"reads": reader.needs, "next": f"run them all in one message, as parallel tool calls, {cb.HOW_READ}, save what came back under each key in the same file, and run "
                                   "this again; nothing is asked before they are in"}, indent=1))
                 return 0
             if "nothing_to_make" in state:
@@ -1487,7 +1446,7 @@ def chat_main(args, plan: dict, only) -> int:
             row = cb.organization(org)
             fits = generic_fits(plan, org, only)
             if org.needs:
-                out = {"reads": org.needs, "next": "run them all in one message, as parallel tool calls, save what came back under each key in one JSON file, and run this "
+                out = {"reads": org.needs, "next": f"run them all in one message, as parallel tool calls, {cb.HOW_READ}, save what came back under each key in one JSON file, and run this "
                                                    "again with --rows <that file>; repeat while it prints reads"}
             elif args.home:
                 rows = summary(plan, only)

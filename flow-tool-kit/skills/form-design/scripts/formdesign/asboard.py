@@ -204,7 +204,7 @@ def expected(plan: dict, boards: list, whole: bool = True) -> list[dict]:
             n = next(i for i, p in enumerate(pages) if p is part)
             entry["at"] = _page_places(boards, n, row["key"], row["value"])
             if not entry["at"] and row["key"] == "Button_Label__c":
-                why = "the last page ends on the form's submit button, whose words are the template's Submit_Button_Label__c"
+                why = "the last page ends on the form's submit button, which has words of its own"
                 entry.update({"lost": why} if row.get("named") else {"waits": f"It is not on the form now: {why}"})
             elif not entry["at"]:
                 entry["lost"] = "no board draws it"

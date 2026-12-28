@@ -6,6 +6,8 @@ import json
 import re
 
 SKILL_SENTENCE = "'skillId' is required for this API. Call discover or describe, then pass the 'sor_id' of the skill you execute as 'skillId'"
+# How a printed read goes out, said beside every list of them (issue 828: a chat looked for it in the scripts)
+HOW_READ = ("each as printed (Headless 360: dispatch_readonly with url = path, method GET, queryParams = params and userType = builder; another connector: its query tool with soql)")
 AN_ADDRESS = re.compile(r"(?:https://[^\s?#]+)?/[^\s?#]*")
 
 

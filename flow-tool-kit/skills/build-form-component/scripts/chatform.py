@@ -106,10 +106,8 @@ def object_change(args, design: dict, read, org, cb) -> dict:
         return {"nothing_to_do": f"{obj} is set up for forms already (Form Object {found}): deploy the form next (chatform.py form)"}
     request = action_request(cb, "form-object", namespace, "ensureFormObject", {"objectApiName": obj}, f"{obj}, set up for forms: done.")
     return {"change": "form object", "requests": [request],
-            "yes_to": {"do": ["set up", "add", "create"], "what": ["form object", "object"], "names": [obj], "count": 1, "where": ["for forms"]},
-            "question": org.asked(f"Set up {obj} for forms in {org.words}?\n- One Form Object is added for {obj}, so a metadata form can be on it. "
-                                  "Nothing else changes, and nothing is deleted.\n- It is a deploy: I read it back by its Id, and the form waits until it has "
-                                  "Succeeded. Its own question comes after.", f"Shall I set up {obj} for forms in {org.words}?"),
+            "question": org.asked([f"One Form Object is added for {obj}, so a shared form can be on it. Nothing else changes, and nothing is deleted.", "The form itself is asked about after this one is in."],
+                                  "set up", f"{obj} for forms", of=("form object", "object"), names=[obj]),
             "next": "ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then "
                     "next, one request at a time (the read of the org goes back with next --org); the action's answer goes to chatform.py answer (never chatbuild.py sent), then chatform.py check. "
                     "Nothing is called done before the check passes"}
@@ -143,17 +141,11 @@ def form_change(args, design: dict, read, org, cb) -> dict:
     request = action_request(cb, "form", namespace, "deployMetadataForm", br.deploy_request(sent, None if br.design_object(design, namespace) else obj),
                              f"The metadata form {label}: {'updated' if record else 'deployed'}.")
     request["stored"] = {"Label": label, "update": record["qualifiedApiName"] if record else None, "version": br.keeps_version(design), "version_before": before}
-    lines = [f"- Form: {label}" + (f" (stored as {record['formName']})" if record else "") + f", on {obj}",
-             f"- {sections} section{'s' if sections != 1 else ''} and {fields} field{'s' if fields != 1 else ''}, as the checked JSON has them",
-             ("- An update: every Form Template, flow and record page that uses it shows the change. " + CACHE) if record else
-             "- New: the org names it and every piece, the way Form Builder names a copy. I keep those names, so the next deploy updates it.",
-             *([f"- {br.VERSION_RECORD}"] if br.keeps_version(design) else []),
-             "- It is a deploy: I read it back by its Id and the form by its name. Nothing is deleted."]
-    verb = "update" if record else "deploy"
+    says = [f"The {'change to the ' if record else ''}form component {label}, on {obj}: {sections} section{'s' if sections != 1 else ''} and {fields} field{'s' if fields != 1 else ''}.",
+            ("Every form, flow and record page that uses it shows the change. " + CACHE) if record else "It is new. Your org names it and every part of it, and a later change updates this one.",
+            *([br.VERSION_RECORD] if br.keeps_version(design) else []), "Nothing is deleted."]
     return {"change": "metadata form", "requests": [request],
-            "yes_to": {"do": ["deploy", "update", "create", "add", "make"], "what": ["metadata form", "form", "form component", "component"], "names": [label], "count": 1},
-            "question": org.asked(f"{verb.capitalize()} this metadata form in {org.words}?\n" + "\n".join(lines),
-                                  f"Shall I {verb} the metadata form {label} in {org.words}?"),
+            "question": org.asked(says, "update" if record else "create", "it", of=("form", "form component", "component"), names=[label]),
             "next": "ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then "
                     "next, one request at a time (the read of the org goes back with next --org); the action's answer goes to chatform.py answer (never chatbuild.py sent), then chatform.py check. "
                     "Nothing is called done before the check passes"}
@@ -219,8 +211,7 @@ def answer(args) -> int:
         def refused(state):
             state.pop("out", None)
             state["refused"] = {"step": step, "error": line}
-            said = cb.progress(state)
-            return {**said, "question": cb.ask_now(state, said["tell_them"])}
+            return cb.stopped_at(state)
         out = cb.kept(refused)(state)
         out["say_first"] = line
     else:  # nothing that says what happened: never sent again from this file
@@ -305,7 +296,7 @@ def check(args) -> int:
     namespace = request["path"].rsplit("/", 1)[1].removesuffix(br.ACTION).removesuffix("__")
     reads = [*cb.read_back(state), *filter(None, [form_read(cb, state, request, namespace), version_read(cb, state, request, namespace)])]
     if not args.rows:
-        print(json.dumps({"reads": reads, "next": "run each through the connector, save each answer whole under its step in one JSON file, then chatform.py "
+        print(json.dumps({"reads": reads, "next": f"run each through the connector, {cb.HOW_READ}, save each answer whole under its step in one JSON file, then chatform.py "
                                                   "check with --rows <that file>"}, indent=1, ensure_ascii=False))
         return 0
     rows = savedanswers.saved(args.rows, [r["step"] for r in reads])

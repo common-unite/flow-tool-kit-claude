@@ -34,15 +34,15 @@ A single question added on the person's word is recorded in `changes_from_source
 
 ## A question moved, or two on one row
 
-One `--edits` list, no script: a question goes elsewhere by its own `{"at": "<path>", "remove": true}` and one `{"at": "pages[0].sections[1].fields", "set": [...]}` with that section's questions in their new order, each whole as the plan has it (`--list` prints each path). Two share a row when they stand next to each other in one section and their `widths` (`[desktop, tablet, phone]` of 12) add up to 12, such as `[6, 6, 12]` each. One section saves on one object: a question that joins a section of another object takes that object's `object`, `field` and `placement`, and the reply says so.
+A move is one line of the `--edits` list, as every draw prints it under `CHANGES`: `{"at": "field[a]", "after": "field[b]"}`. Two share a row when they stand next to each other in one section and their `widths` (`[desktop, tablet, phone]` of 12) add up to 12, such as `[6, 6, 12]` each. One section saves on one object: a question that joins a section of another object takes that object's `object`, `field` and `placement`, and the reply says so.
 
 ## The check, and the loop
 
 Every draw that ends a form compares the plan with the source as it was read: each question's presence, words, kind of answer, order, required mark, choices and section; each page and section's title, number, order and count; the show rules; save and resume, repeating blocks and uploads. No part of the form is exempt.
 
-1. **Before the first canvas** the run corrects what a script can decide (a label, a required mark, a choice list, a number beside a title, a subtitle, a label that repeats its section's heading). Nothing to do: it prints one `corrected to match your original` line.
+1. **Before the first canvas** the run corrects what a script can decide (a label, a required mark, a choice list, a number beside a title, a subtitle, a label that repeats its section's heading). Nothing to do: the reply it prints names each.
 2. **After the draw** it prints the lines that are left and one of three verdicts:
-   - **`Round n: ... Correct them now`**: in this same turn, with no reply first, put every fix in one `--edits` list on the command the draw printed (`draw_plan.py <plan> --mode chat --published all --edits -`). It applies them, redraws only the boards that changed and checks again. Go on round after round while the line says so: there is no round to save.
+   - **`Round n: ... Correct them now`**: in this same turn, with no reply first, put every fix in one list on the command under `CHANGES`. It applies them, redraws only the boards that changed and checks again. Go on round after round while the line says so: there is no round to save.
    - **`Stop correcting`**: a round fixed nothing, or six rounds went by. What is left is the person's to decide.
    - No line: nothing is left.
 3. **A fix follows the source,** never the check: put the question back in its section, write the source's words, take out what the source does not ask. Record a difference as wanted only when the person said so in this conversation.
@@ -51,12 +51,10 @@ Every draw that ends a form compares the plan with the source as it was read: ea
 
 ## What the reply says
 
-- **"Corrected to match your original"**: each correction the run printed, in plain words, one line each.
-- **How Flow Tool Kit asks it**: each recognised line the run printed (the Address component, the consent card, the signature pad, one date, one question for its boxes), once each, with the assumptions.
-- **"Differences from your original"**: only what is left after the loop stopped, each in plain words, and they are the reply's one question.
+- **The printed reply says what comes first, and the board has every line whole**: what was corrected, how Flow Tool Kit asks an item, and what is left after the loop stopped. In Claude Code, where none is printed, say the same three.
 - **The run report** is the run's own line: the finished canvas's time after the first, the rounds and the count corrected. Say no other figure.
 - **One ask.** The run prints the reply's one ask and, for anything else it could have asked, a statement to say instead. Ask nothing more, and say the next step as a statement.
 
-The canvas shows the same: the board "For you to decide" beside the pages holds only what the person has to act on (a difference left, a suggestion to approve or decline, a question), in large type, and never a plan key or a setting's name; under it are the lists the reply only counts.
+The canvas shows the same: the board "For you to decide" beside the pages holds only what the person has to act on (a difference left, a suggestion to approve or decline, a question), in large type, and never a plan key or a setting's name; under it is every line of the run, whole, which the reply says in a few words or counts.
 
 A line they confirm or correct leaves the board for good with the next draw: `--answered <key>`, alone or beside `--edits`, with the key the draw prints (`draw_plan.py <plan> --list` has every line's). A question about words in brackets leaves when its answer is written over them, and in no other way.

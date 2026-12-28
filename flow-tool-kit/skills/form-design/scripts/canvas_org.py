@@ -173,7 +173,7 @@ def prepare(root: pathlib.Path, slug: str, asked: str | None) -> int:
         more = f", and {len(lacks) - FEW} more" if len(lacks) > FEW else ""
         parts = " A component it lacks can be suggested for a form only after a refresh." if any(x.startswith(PART) for x in lacks) else ""
         print(f'"Your component library is behind your org: it does not have {", ".join(lacks[:FEW])}{more}. The build goes by the fields your org has now.{parts}"')
-        print('The last line of the reply, once, after what the build will create; the build does not wait for its answer: "Do you want to refresh your component library?"')
+        print('The last line of the reply, once; the build does not wait for its answer: "Do you want to refresh your component library?"')
     return 0
 
 

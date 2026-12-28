@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import re
 
-from . import planrules  # noqa: F401  it puts the shared lib on the path
+from . import planrules  # it puts the shared lib on the path
 import checked  # noqa: E402
 import repeating  # noqa: E402
 import rowspec  # noqa: E402  everything the check reads, for its record too
 
 BY = "repeater.py"
+OURS = ("add another", "add a reference")  # the words this skill puts there itself when nobody gave any
 def label_of(name: str, words) -> str:
     """The word the button can have: the section editor offers only the package's own (repeating.SECTION_LABELS)."""
     offered = repeating.SECTION_LABELS[name]
@@ -39,6 +40,9 @@ def apply(plan: dict, only: list | None = None) -> list[str]:
             where = f"pages[{p}].sections[{s}]"
             for name, (switch, label) in repeating.SECTION_ACTION_FIELDS.items():
                 if section.get(switch) and section.get(label) and section[label] not in repeating.SECTION_LABELS[name]:
+                    if name == "new" and str(section[label]).strip().lower() not in OURS:
+                        plan.setdefault("changes_from_source", []).append({"change": f"The button that adds a row says \u201c{label_of(name, section[label])}\u201d, not \u201c{section[label]}\u201d",
+                                                                           "why": f"Flow Tool Kit offers {', '.join(repeating.SECTION_LABELS[name])} for it, and no other words", "kind": "web", "said_first": not planrules.has_source_form(plan)})  # their own words, not a page's
                     out.append(f"{where}.{label}: {section[label]!r} is {label_of(name, section[label])!r}, a word this button can have")
                     section[label] = label_of(name, section[label])
             if repeating.errors(repeating.check_common(rowspec.spec_of(plan, section))):

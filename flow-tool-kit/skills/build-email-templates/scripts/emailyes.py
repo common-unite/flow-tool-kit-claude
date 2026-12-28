@@ -9,9 +9,7 @@ import re
 import shlex
 
 import emailplan as ep  # noqa: E402
-import plainyes  # noqa: E402  shared: the one rule for a yes
-import emaildiff  # noqa: E402
-from emailbase import ADDRESS, A_NUMBER, ME, NUMBER, by_label, in_quotes
+from emailbase import ADDRESS, A_NUMBER, ME, NUMBER, in_quotes
 
 
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
@@ -79,7 +77,7 @@ def which_said(cb, state: dict, words: str, file: str = "email.json") -> dict | 
                                                         "and ask the question it prints. It is no refusal: say nothing about a yes"}
         return {"tell_them": "Which one do you mean? " + " ".join(f"The one {x['made']}, {x['emails']}." for x in meant),
                 "next": "say tell_them, and end the turn. On their answer, " f"{ME} all --out {file} --form-id " "<its id>: " + ", ".join(f"{x['id']} {x['made']}" for x in meant)}
-    return None  # this one, said in other words: the one line says which it is (will_do)
+    return None  # this one, said in other words: it is asked once more
 
 
 A_DATE = re.compile(r"\d{4}-\d\d-\d\d")
@@ -112,36 +110,6 @@ def with_their_words(cb, state: dict, words: str, path: pathlib.Path, run) -> di
                     + str(out.get("next") or "")}
 
 
-def what_of(state: dict, r: dict) -> list[str]:
-    """What the question lists of one change, or the words of an email that is made: never its name alone (issue 784: "only this, as I listed" was said of an email with words the person had not seen)."""
-    if listed := [x for x in (state.get("listed") or {}).get(r["step"]) or [] if x.strip()]:
-        return listed
-    body = r.get("body") or {}
-    if r.get("object") != "EmailTemplate" or not body.get("HtmlValue"):
-        return []
-    return [f"Subject: \"{by_label(str(body.get('Subject') or ''))}\"", "It says: " + " / ".join(by_label(x) for x in emaildiff.lines(body["HtmlValue"]) if x.strip())]
-
-
-def will_do(cb, state: dict) -> str:
-    """All that a yes writes from here, in short, from the requests themselves: each one that is not done yet, by its own title (issue 784)."""
-    left = [r for r in state.get("requests") or [] if r["kind"] != "read" and r["step"] not in (state.get("done") or [])]
-    says = lambda r, title: ". ".join([title, *(" ".join(x.split()).rstrip(".") for x in what_of(state, r))])  # noqa: E731
-    how = lambda r, title: (f"give {title.replace(' for ', ' to ', 1)}" if r.get("object") == "PermissionSetAssignment" else f"give {title}" if r.get("object") == "FieldPermissions" else
-                            f"{'change' if r['kind'] == 'update' else 'make'} {title}")
-    lines = list(dict.fromkeys(says(r, how(r, title[:1].lower() + title[1:])) for r in left for title in [cb.title(r)]))
-    here = next((x for x in state.get("same_name") or [] if x["this_one"]), None)
-    blanks = [x["blank"] for x in state.get("blanks") or [] if str(x["blank"] or "").strip()]
-    return (f"in {state['org']}, " + "; ".join(lines) + ", as I listed" + (f", for the form made {here['made'].removeprefix('made ')}" if here else "")
-            + (f", and leave out what has {' and '.join(blanks)} in it" if blanks else ""))
-
-
-def with_what_it_does(cb, org, change: dict) -> dict:
-    """The change with what its yes writes, kept with its question for the one gate (samechange.does): never told from the question's text."""
-    if change.get("question"):
-        change["question"]["does"] = [will_do(cb, {**(change.get("keep") or {}), "org": org.words, "requests": change["requests"]})]
-    return change
-
-
 def not_taken(cb, state: dict, error, file: str, words: str) -> dict:
     """An answer that starts nothing, as what to say. It is what a person may well answer, and no failure of anything (issue 732). Whether it asks for a change or says yes in other words is the chat's to
     read: neither writes (issue 784)."""
@@ -152,14 +120,12 @@ def not_taken(cb, state: dict, error, file: str, words: str) -> dict:
     fills = "".join(f" --contact {in_quotes('<what they say>')}" if x["contact"] else f" --fill {in_quotes(x['blank'] + '=<what they say>')}" for x in state.get("blanks") or [] if str(x["blank"] or "").strip())
     change = f"{ME} all --out {out} <what changes>" + (f" (what they give for a blank:{fills})" if fills else "") + ", once, then the new draft and its question"
     answer = f"their next message, whole, is the answer: {ME} go {file} --question {asked['id']} --words \"<their whole message>\""
-    if getattr(error, "whole", None) or isinstance(error, cb.NotThis) and not asked.get("answered"):  # what a yes writes is not what they were last asked about: the question that is open, whole
+    if isinstance(error, cb.NotThis) and not asked.get("answered"):  # what a yes writes is not what they were last asked about: the question that is open, whole
         return {"ask": asked["text"], "question": asked["id"], "next": f"nothing was sent: that answer is not to this question, or is older than it. Say ask, word for word, and end the turn: {answer}. What they ask for that is not in this one is a "
                 f"new ask: {change}"}
     if not isinstance(error, cb.NotTaken):
         return {"tell_them": first, "next": rest or "say tell_them, and end the turn"}
     if asked.get("answered"):
-        more = "" if plainyes.is_plain_no(words) else f" If their answer asks for a change, that is a new ask of its own: {change}. What they declined is no longer in it, and of a draft that was never written nothing is: give there all of what they still want."
-        return {"tell_them": first, "next": f"say tell_them and end the turn. Do not ask it again.{more}"}
-    return {"tell_them": plainyes.one_line(words, will_do(cb, state)) if not plainyes.is_plain(words) else f"{first}\n{rest.splitlines()[-1]}", "question": asked["id"],
-            "next": f"nothing was sent. Their answer adds or changes something, or takes an option the question offered: {change}, and say nothing of tell_them. Else say tell_them, word for word, never the list "
-                    f"again, and end the turn: {answer}"}
+        return {"tell_them": first, "next": "say tell_them and end the turn. Do not ask it again."}
+    return {"tell_them": asked["text"], "question": asked["id"],
+            "next": f"nothing was sent. Their answer adds or changes something, or takes an option the question offered: {change}, and say nothing of tell_them. Else say tell_them, word for word, and end the turn: {answer}"}

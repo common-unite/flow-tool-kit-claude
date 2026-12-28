@@ -27,6 +27,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import select
 import sys
 
@@ -44,9 +45,9 @@ MIGRATE = HERE.parent.parent / "form-migrate" / "scripts"  # form-migrate, besid
 SHARED = ("--edition", "--org-id")  # the options passed on to plan_form.py
 # The read's last line: the spec path and nothing wider. It names the one page a chat reads before the first canvas and
 # the two commands that follow; the rule pages are for a refused draw only (tests/skills/form-design/test_reading_diet.py)
-NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those are for a refused draw); the source is printed above "
-        "(never print it again with source_brief.py), then write the whole spec and draw once with python3 {here}/spec_plan.py {folder} --spec -. "
+NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those are for a refused draw); {source}, then write the whole spec and draw once with python3 {here}/spec_plan.py {folder} --spec -. "
         "Never write plan.json by hand: the spec is expanded into it.")
+PRINTED = "the source is printed above, so never print it again with source_brief.py"
 # Characters a command prints before chat cuts its output and keeps it in a file (tests/skills/ftk-start/test_which_surface.py)
 ROOM = 24000
 SAID: list = []  # what this read has to say to the chat, after the source
@@ -146,6 +147,9 @@ def read_capture(folder: pathlib.Path, capture: str) -> int:
     except ValueError as e:
         print(f"STOP: the capture is not JSON ({e}): fix it and run the same command again.")
         return 2
+    if left := sorted(set(re.findall(r'"(<[^"<>]*>)"', json.dumps(said, ensure_ascii=False)))):
+        print(f"STOP: the capture still has {', '.join(left)} in it: write what each stands for, or leave its page out, and run the same command again.")
+        return 2
     try:
         given = json.dumps(said, sort_keys=True)
         common_pages(said)
@@ -187,12 +191,12 @@ def keep_request(source: pathlib.Path, words: str) -> bool:
 
 
 def printout(folder: pathlib.Path, printed: int) -> str:
-    """The source as source_brief.py prints it, or its command when the printout would cut this command's output."""
+    """The source as source_brief.py prints it; "" when that would cut this command's output, and it is printed by a command of its own."""
     sys.path.insert(0, str(HERE))
     import source_brief  # noqa: E402  (beside this script)
     text = source_brief.brief(json.loads((folder / "ir.json").read_text()), source_brief.targets(folder / "mappings.json"))
     if printed + len(text) > ROOM:
-        return f"The source is long: print it with python3 {HERE}/source_brief.py {folder}/ir.json as its own command."
+        return ""
     return "The source, as read:\n" + text
 
 
@@ -224,7 +228,7 @@ def main(argv=None) -> int:
     firstdraw.start(folder)
     source = folder / "ir.json"
     if not source.exists():
-        print(f"STOP: {source} is not written yet: give the upload with --pdf, or read the source with form-migrate first.")
+        print(f"STOP: {firstdraw.no_read(folder)}")
         return 2
     if request:
         words = typed() if request == "-" else request
@@ -241,10 +245,11 @@ def main(argv=None) -> int:
         print(said.getvalue(), end="")
         if code:
             return code
-    print(printout(folder, len(said.getvalue())))
+    source_text = printout(folder, len(said.getvalue()))
+    print(source_text or "The source is long, so it is not printed here.")
     print("".join(line + "\n" for line in [*SAID, *firstdraw.loaded(folder)]), end="")
     print("\n".join(dslimits.limits()))
-    print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder))
+    print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder, source=PRINTED if source_text else f"print the source once, as its own command, with python3 {HERE}/source_brief.py {folder}/ir.json"))
     return 0
 
 

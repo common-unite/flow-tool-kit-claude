@@ -68,6 +68,12 @@ def named(names) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
 
 
+def some(names, most: int = 3) -> str:
+    """The first few in one phrase, and how many more: for a line that has to stay short."""
+    names = list(dict.fromkeys(map(str, names)))
+    return f"{', '.join(names[:most])} and {len(names) - most} more" if len(names) > most else named(names)
+
+
 def adds_words(adds) -> str:
     """The questions a reuse adds, each with whether people have to answer it when that is known; "" for none."""
     said = {True: " (required)", False: " (optional)"}

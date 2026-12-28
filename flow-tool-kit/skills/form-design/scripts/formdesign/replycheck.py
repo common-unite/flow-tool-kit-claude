@@ -12,18 +12,22 @@ import re
 
 FILE, SENT = "reply.json", "reply-sent.json"
 HOW = "This is the reply, and there is no other. Before you send it: {command} - <<'REPLY' ... your whole reply ... REPLY prints READY, or your reply whole with each line it left out put in: give it that one the same way, and send it once it is READY. The next --edits stops until it was."
+WITH_THE_BUILD = "A build of this form was asked for already, so this change and the build's question go in one reply. Make the calls printed here, send nothing of the reply below, and then run: {again}\nIt prints the one reply to send: what changed, and the question under it."
 AT_THE_END = "The reply to send is the last thing printed here. When this output is cut off before it, {command} prints it whole."
 LINK = "Your canvas: "
 COUNTED = re.compile(r"^(\d+)\. ")
 
 
+def how(out: pathlib.Path, command: str) -> str:
+    """What becomes of the reply a draw prints. A build that was asked for and has no answer yet is build-template's to say (its owedreply.stands)."""
+    again = _read((out.parent if out.name == "design" else out) / "build-asked.json").get("again")
+    return WITH_THE_BUILD.format(again=again) if again else HOW.format(command=command)
+
+
 def lines(reply: list) -> list[str]:
-    """The lines nobody may leave out of a printed reply: all of it, from its opening and the version to the canvas link. Not a place the chat fills in
-    itself, in brackets, nor the words over the counted list."""
-    from . import closing
+    """The lines nobody may leave out of a printed reply: all of it, from its opening to its last line. Not a place the chat fills in itself, in brackets."""
     end = reply.index("END OF THE REPLY") if "END OF THE REPLY" in reply else len(reply)
-    heads = tuple(x.split("{n}")[0] for x in (closing.SAID, closing.CHANGED))
-    return [COUNTED.sub("", x) for x in reply[1:end] if x.strip() and not x.startswith(("(", *heads))]
+    return [COUNTED.sub("", x) for x in reply[1:end] if x.strip() and not x.startswith("(")]
 
 
 def keep(out: pathlib.Path, reply: list, whole: list | None = None, unsettled: bool = False, nothing: bool = False) -> None:
@@ -59,8 +63,8 @@ def owed(out: pathlib.Path) -> list[str]:
     kept = _read(out / FILE)
     from . import closing
     held, said = _read(_mark(out)), kept.get("lines") or []
-    # A draw that only brought a picture prints the whole reply again, over the same lines: its opening is the one line that differs from the change's reply they have read
-    again = said if str((kept.get("printed") or [""])[0]).startswith((closing.CHANGE, closing.SAME)) else said[1:]
+    # A draw that only brought a picture prints the whole reply again, over the same design: with nothing true of it that the reply they read did not say or count, nobody is owed it
+    again = said if str((kept.get("printed") or [""])[0]).startswith((closing.CHANGE, closing.SAME)) else (kept.get("stands") or said)[1:]
     was_read = held.get("sent") == said or bool(again) and set(again) <= set(held.get("stood") or [])
     return [] if not kept.get("printed") or kept.get("unsettled") or kept.get("nothing") or was_read else kept["printed"]
 
@@ -74,11 +78,6 @@ def printed(out: pathlib.Path) -> list[str]:
     """The reply to send, whole, as the draw printed it."""
     kept = _read(out / FILE)
     return kept.get("printed") or ["THE REPLY, said as printed:", *(kept.get("lines") or []), "END OF THE REPLY"]
-
-
-def was_sent(folder: pathlib.Path) -> bool:
-    """Whether a reply about this form was READY in this chat; its canvas can be one it shares with other forms."""
-    return any(_read(at / SENT).get("ready") for at in (folder, folder.parent))
 
 
 def stood(out: pathlib.Path) -> set[str] | None:
@@ -150,6 +149,16 @@ def agrees(out: pathlib.Path, said: str) -> tuple[str, list[str]]:
     return "\n".join(x for x in rows if x is not None) if wrong else said, wrong
 
 
+def one_question(out: pathlib.Path, said: str) -> tuple[str, list[str]]:
+    """(the draft without the questions the writer put beside the one the printed reply asks, those questions): one answer settles one of them (issue 806). A reply that prints no question keeps its writer's."""
+    kept = _read(out / FILE).get("lines") or []
+    text = f" {_plain(' '.join(kept))} "
+    rows = said.splitlines()
+    own = lambda x: re.search(r"\?(?=[\s*_)]|$)", re.sub(r'"[^"]*"|\u201c[^\u201d]*\u201d', "", x))  # noqa: E731  never one that is only quoted
+    asks = [x for x in rows if own(x) and f" {_plain(x)} " not in text] if any(x.rstrip().endswith("?") for x in kept) else []
+    return ("\n".join(x for x in rows if x not in asks), [x.strip() for x in asks]) if asks else (said, [])
+
+
 REAL = re.compile(r"https://claude\.ai/(?:[\w-]+/)+[\w-]{12,}(?:[?#][^\s)>\]]*)?")
 
 
@@ -161,7 +170,7 @@ def _is_link(row: str) -> bool:
 
 def whole(out: pathlib.Path, said: str) -> list[str]:
     """The draft with each line it leaves out put in, in the printed order (issue 776: a short draft was refused with 37 lines to copy, and was sent as it was), and every
-    line of its own as it was written, in its order. What stands under the opening goes there, the rest after the draft's own words, and the canvas link ends it: the canvas's
+    line of its own as it was written, in its order. The canvas link goes under the opening, the rest after the draft's own words: the canvas's
     own address where the draft or the draw has one, no line at all where neither does."""
     kept, left = json.loads((out / FILE).read_text(encoding="utf-8")).get("lines") or [], missing(out, said)
     rows = said.strip("\n").splitlines()
@@ -170,15 +179,12 @@ def whole(out: pathlib.Path, said: str) -> list[str]:
         rows = [x for x in rows if not _is_link(x)]
         own = {_address(x): x.rstrip(".,;:!") for x in REAL.findall(said)}
         link = link if link[0].removeprefix(LINK).startswith("http") else [f"{LINK}{x}" for x in own.values()] if len(own) == 1 else []
-    elif link:
-        at = max(n for n, x in enumerate(rows) if _is_link(x))
-        link, rows = rows[at:], rows[:at]
-    head = 1 + next((n for n, x in enumerate(kept[:6]) if x.startswith(("The library I used is", "Your org's library"))), 2 if len(kept) > 2 else 0)
-    top = [x for x in kept[1:head] if x in left]
-    rest = [x for x in kept[head:] if x in left and not x.startswith(LINK)]
+    else:
+        link = []  # it is there, where the draft has it
+    rest = [x for x in kept[1:] if x in left and not x.startswith(LINK)]
     opening = [kept[0]] if kept and kept[0] in left else rows[:1]
     rows = rows if kept and kept[0] in left else rows[1:]
-    return [*opening, *top, *rows, *[f"- {x}" if len(rest) > 1 else x for x in rest], *link]
+    return [*opening, *link, *rows, *rest]
 
 
 def _to(text: str) -> list[str]:

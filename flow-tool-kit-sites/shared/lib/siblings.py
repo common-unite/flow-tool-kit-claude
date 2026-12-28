@@ -87,6 +87,41 @@ def version_line(root: str | None = None) -> str:
         return "Flow Tool Kit, version not known: its plugin.json is not here."
 
 
+def _release(name: str) -> tuple | None:
+    return tuple(int(x) for x in name.split(".")) if name.replace(".", "").isdigit() and "." in name else None
+
+
+def newer_version(folder: str | None = None, root: str | None = None) -> str:
+    """One line for the person when this chat and the plugin's files are of two versions, else "" (issue 440). Two things can be seen, and nothing else is claimed:
+    in Claude Code each version has a folder of its own, so a newer one stands beside this one; in chat, `folder` is the working folder, where the version that wrote there before is kept."""
+    root = root or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    mine = version_line(root).rstrip(".").rpartition(" ")[2]
+    if _release(mine) is None:
+        return ""
+    if os.path.basename(root) == mine:
+        beside = [v for v in (os.listdir(os.path.dirname(root))) if (_release(v) or ()) > _release(mine) and os.path.isfile(os.path.join(os.path.dirname(root), v, ".claude-plugin", "plugin.json"))]
+        if beside:
+            return "This chat runs version %s of the Flow Tool Kit plugin, and version %s is on this computer. A new chat runs the newer one." % (mine, max(beside, key=_release))
+    if not folder:
+        return ""
+    kept, before = os.path.join(str(folder), "plugin-version.txt"), ""
+    try:
+        with open(kept, encoding="utf-8") as handle:
+            before = handle.read().strip()
+    except OSError:
+        pass
+    if before != mine:
+        try:
+            os.makedirs(str(folder), exist_ok=True)
+            with open(kept, "w", encoding="utf-8") as handle:
+                handle.write(mine + "\n")
+        except OSError:
+            pass  # a folder that cannot be written never stops a command
+    if _release(before) is None or before == mine:
+        return ""
+    return "The Flow Tool Kit plugin went from version %s to %s while this chat was open. A new chat that starts with this canvas's link runs the new one from its first step." % (before, mine)
+
+
 # ---- the plugin's design system: its own design-system/ folder, beside its skills/ ----
 # Each plugin keeps exactly one design system there (the layout Claude Desktop reads as a plugin design system):
 # FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit (Sites). Found from any skill folder:

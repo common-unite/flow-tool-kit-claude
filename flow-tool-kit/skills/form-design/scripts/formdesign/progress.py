@@ -106,14 +106,12 @@ def done(step: dict) -> bool:
 # A printed command names its script in full: the page that is read may be another skill's (issue 718)
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
 
-# The reply's last line, printed last (issue 481: the plain description's reply ended on its ask, with no canvas link at all)
-LINK = "The reply's last line, as it is, after everything else it says"
+LINK = "The canvas link, as it is, right under the reply's first line"  # for a run that prints no whole reply (issue 481: a reply had no link at all)
 
 
 def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None, closing: list | None = None) -> list[str]:
     """The run's last lines: the errors of a section kept as a shell, then what to do next, in one of two exact phrases. With
-    every section drawn, the reply's closing lines (closing.lines: its one ask, the rest as statements) come right before the
-    canvas link line, so the printed order is the reply's (issue 488)."""
+    every section drawn, the finished reply, or what it has to say with the canvas link line."""
     lines = []
     if step["held"] and not step["shell"]:
         lines.append("Fix, then run --next again:")
@@ -121,12 +119,9 @@ def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None, clos
             lines += [f"  {e}" for e in errors]
     again = f"python3 {SCRIPTS}/draw_plan.py {plan_path} --mode chat --published all --next"
     if done(step):
-        # The brief run's last reply had no canvas link in its text (issue 467): the line that ends the draw says it
-        lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls; then the design notes and assumptions, "
-                     "then the component library check, never an org query first. The reply's text ends with the canvas link, its "
-                     "URL written out, in every reply that ends a draw or a redraw.")
+        lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls, then say the reply below. No org query comes before it.")
         lines += list(closing or [])
-        if REPLY not in (closing or []):  # the finished reply ends on the link itself
+        if REPLY not in (closing or []):  # the finished reply has it
             lines.append(f"{LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
         return lines
     names = ", ".join(f"pages[{p}].sections[{s}]" for p, s in step["held"])

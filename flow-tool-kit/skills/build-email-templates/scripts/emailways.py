@@ -40,7 +40,11 @@ OPTIONS = {
 }
 OTHER_WORDS = '--change "<the words now>=><the new words>"', "other words; nothing after the arrow takes out a sentence, a paragraph or a list item"
 # What no option does, and what there is in its place: (the words that ask for it, the answer)
+THE_BAR = (r"\b(?:(?:name|brand|colou?red|top|green|blue|red) (?:bar|band|strip|header)|bar|letterhead|masthead)\b",
+           "The colored bar with your organization's name is at the top of every email I draw, and I cannot take it off one of them from here. Your brand kit decides its color and logo. "
+           "Somebody who edits the template in Salesforce can take it out there.")
 INSTEAD = (
+    THE_BAR,
     (r"\b(?:sender|from (?:name|address|line)|sent (?:from|by)|reply[- ]?to|who it is from|comes? from)\b",
      "Who an email is from is not in the email: Salesforce sends it as the org's Default Workflow User or an organization-wide address, so it is changed in Setup (Process Automation Settings, "
      "Organization-Wide Addresses) or in the flow that sends it. I can change a line in the email that says who writes, such as its last one."),
@@ -459,7 +463,7 @@ def no_picture(mail, there: dict, what: str) -> None:
     mine = [x for x in every if want in names(x[2], x[3])] or [x for x in every if any(want in n for n in names(x[2], x[3]))]
     if len({x[2] for x in mine}) != 1 or outside and not mine:
         have = "; ".join(dict.fromkeys(f"\"{alt or 'no description'}\" ({re.split(r'[?#]', src)[0].rpartition('/')[2]})" for _, _, src, alt in every)) or "none I can take out by itself"
-        raise emailedit.NotThere(f"\"{what}\" is {'more than one picture' if mine else 'no picture'} of the email. Its pictures: {have}", emailedit.words_of(there), what)
+        raise emailedit.NotThere(f"\"{what}\" is {'more than one picture' if mine else 'no picture'} of the email. Its pictures: {have}{'. ' + THE_BAR[1] if re.search(THE_BAR[0] + '|banner|header', what, re.I) else ''}", emailedit.words_of(there), what)
     for b in dict.fromkeys(x[0] for x in mine):
         now = mail.now(b)
         for _, m, src, alt in sorted((x for x in mine if x[0] is b), key=lambda x: -x[1].start()):

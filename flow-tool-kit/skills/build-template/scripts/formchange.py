@@ -30,8 +30,9 @@ FORM, COMPONENT, LINK, TITLE = N + "FormConfigJSON__c", N + "FormQualifiedApiNam
 # Flow Tool Kit's own default on every new section. A section that holds its own questions never shows it, and the package's own
 # template installer empties it too: left there, the form loads a component nobody sees
 DEFAULT_COMPONENT = N + "Primary_Contact_Default"
-WAY_BACK = ("Your org keeps no earlier layout, so there is no undo there. To go back later, build again from the earlier version of the canvas. For a copy of the form as it "
-            "is now, say no and first use Clone on the Form Template.")
+HEAD, REST = "What changes on the form, from what is in your org now:", "Everything else on the form stays as it is."
+NOTHING = "Nothing on the form changes: all this sends is what your org has now."
+WAY_BACK = "Your org keeps no earlier layout, so there is no undo: the way back is to build an earlier version of the canvas again."
 SAVES = "it stays, and saves to a different field from now on:"
 SAVED_BEFORE = ("- Answers already saved stay in the old field on their submissions. This update does not copy them to the new one, so a report, an export or a conversion that reads "
                 "the new field does not find them there")
@@ -380,6 +381,13 @@ def _title_of(request: dict) -> str:
     return request["body"].get(TITLE) or request["body"].get(N + "Header_Title__c") or "a section with no title"
 
 
+def _named_now(request: dict, held: dict, ids: dict) -> str:
+    """A section by its title once this is done. An update sends only what changes, so a title it does not send is the one in the org."""
+    row = cb.row_of(held, ids[request["step"]]) if request["kind"] != "create" and request["step"] in ids else {}
+    now = {**row, **request["body"]}
+    return now.get(TITLE) or now.get(N + "Header_Title__c") or "a section with no title"
+
+
 def _to_where(request: dict, field: str, new: list, apart: bool) -> str:
     """Where a question goes, as a person finds it: "the end of About you", and its page when that is another one."""
     fields, title = [_field(q) for q in new], _title_of(request)
@@ -433,7 +441,9 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
     """Each thing the update changes in the org, from the rows read just before the question. said: what the question says it empties, by its
     place and name. library: {a section's step: "asked" while the question asks about a component for it, "reuse" once the yes took it}:
     its form is on a line of its own, and left out once the question's own yes chose the component. moves, came: moved's own."""
-    held, library, out, cleared, order, back = cb.held_rows(rows), library or {}, [], [], [], []
+    held, library, out, cleared, order, back = cb.held_rows(rows), library or {}, [], [], {}, []
+    new_there: set = set()  # sections written where another one was
+    shifted: list = []  # pages whose sections keep their order and get new numbers
     emptied: list = []  # texts the question names above the list: said here too when they are all that changes (issue 740)
     shown_as = re.compile(r" \(section \d+ of \d+\)$")
     for r in (r for r in requests if r["kind"] != "read" and not r.get("fix")):
@@ -441,7 +451,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
         if r["kind"] == "create" or r["step"] not in ids:
             page_too = r["object"] == cb.SECTION and r["step"].split("/")[0] not in ids  # said with its page
             if r["object"] == cb.PAGE:
-                its = [x["body"].get(TITLE) or x["body"].get(N + "Header_Title__c") or "untitled" for x in requests if x.get("object") == cb.SECTION and x["step"].startswith(r["step"] + "/")]
+                its = [_named_now(x, held, ids) for x in requests if x.get("object") == cb.SECTION and x["step"].startswith(r["step"] + "/")]
                 out.append(f"- {place}: a new page" + (f", with {', '.join(its)}" if its else ""))
             elif not page_too:
                 new = [_question(q) for q in _parts(r["body"].get(FORM))[0]] if library.get(r["step"]) != "reuse" else []  # while a component is offered for it too: a yes makes these
@@ -453,6 +463,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
                              "changes. Nothing was written. Run that read again and save every row it gives.")
         refilled = r["object"] == cb.SECTION and _title(row) and not _alike(row, {**row, **r["body"]})  # what is not sent stays as it is
         if refilled:  # all of it is another section's, so its title, icon and words are not said one by one
+            new_there.add(r["step"])
             changes.append(f"a new section, written where \"{row.get(TITLE) or row.get(N + 'Header_Title__c')}\" was")
         values: dict = {}
         for key, value in cb.fill(r["body"], ids).items():
@@ -463,7 +474,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
                 emptied.append(f"- {place}: its {cb.named_plainly(key)} is emptied")
                 continue
             if key == cb.PLACE and r["object"] == cb.SECTION:
-                order.append(r["step"].split("/")[0])
+                order.setdefault(r["step"].split("/")[0], None)
             elif key == FORM:
                 new = form_changes(was, value, (came or {}).get(r["step"], set())) if not _none(value) else [f"it no longer asks {'; '.join(gone)}, and has no questions of its own any more" if (gone := [_question(q) for q in _parts(was)[0]]) else "it has no questions of its own any more"]
                 own += [x for x in new if not (refilled and x.startswith("the settings of its form"))]
@@ -482,19 +493,22 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
         changes += [from_to(f"its {' and '.join(names)}", was, value) for was, value, names in values.values()]  # a title said in two places is one change
         out += [f"- {place}: {'; '.join(changes + ([] if r['step'] in library else own))}"] if changes or own and r["step"] not in library else []
         out += [f"- {place}, built new: {'; '.join(own)}"] if own and library.get(r["step"]) == "asked" else []
-    for page in dict.fromkeys(order):
-        its = [x["body"].get(TITLE) or x["body"].get(N + "Header_Title__c") or "untitled" for x in requests if x.get("object") == cb.SECTION and x["kind"] != "read" and not x.get("fix")
-               and x["step"].startswith(page + "/")]
-        out.append(f"- {shown_as.sub('', cb.title(next(x for x in requests if x['step'] == page)))}: the order of its sections is now {', '.join(its)}")
+    for page in order:
+        its = [x for x in requests if x.get("object") == cb.SECTION and x["kind"] != "read" and not x.get("fix") and x["step"].startswith(page + "/")]
+        there = [(float(cb.row_of(held, ids[x["step"]]).get(cb.PLACE) or 0), n) for n, x in enumerate(its) if x["kind"] != "create" and x["step"] in ids and x["step"] not in new_there]
+        if there != sorted(there):  # a section that was added only shifts the others: its own line says it (the walk of issue 826)
+            out.append(f"- {shown_as.sub('', cb.title(next(x for x in requests if x['step'] == page)))}: the order of its sections is now {', '.join(f'{chr(34)}{x}{chr(34)}' if ',' in x else x for x in (_named_now(y, held, ids) for y in its))}")
+        elif all(x["step"] in ids for x in its):
+            shifted.append(shown_as.sub("", cb.title(next(x for x in requests if x["step"] == page))))
     out += [f"- Cleared, and never shown on the form: the default component ({DEFAULT_COMPONENT.removeprefix(N).replace('_', ' ')}) Flow Tool Kit puts on every new section, on "
             f"{'; '.join(cleared)}"] if cleared else []
     out += [f"- Put back by Flow Tool Kit, and never shown on the form: its default component on {'; '.join(back)}"] if back else []
     out += moves
     out += [SAVED_BEFORE] if any(SAVES in x for x in out) else []
-    out = out or emptied
+    out = out or emptied or [f"- {x}: its sections are numbered again, in the same order" for x in shifted]
     if not out:
-        return ["Nothing on the form changes: all this sends is what your org has now."]
-    return ["What changes on the form, from what is in your org now:", *(x if x.endswith((".", '."')) else x + "." for x in out), "Everything else on the form stays as it is."]
+        return [NOTHING]
+    return [HEAD, *(x if x.endswith((".", '."')) else x + "." for x in out), REST]
 
 
 def shows(by_step: dict, org_fields: dict | None) -> dict:

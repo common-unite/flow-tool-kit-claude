@@ -7,9 +7,11 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import collections
 import json
 import pathlib
-import re
+
+import onequestion  # the shared folder is on the path: chatbuild puts it there
 
 FILE = "made-so-far.json"
 
@@ -77,31 +79,47 @@ def left(state: dict, but=()) -> list[str]:
     return list(dict.fromkeys([*(cb.title(r) for r in state["requests"] if r["kind"] != "read" and r["step"] not in [*state["done"], *but]), *(state.get("then") or [])]))
 
 
-MOST = 6  # of what is left, by name
+KINDS = {"CustomField": ("the new field", "new fields"), "PermissionSet": ("the permission set", "permission sets"), "FieldPermissions": ("access to a new field", "accesses to new fields"),
+         "PermissionSetAssignment": ("the permission set for 1 person", "the permission set for {} people"), "EmailTemplate": ("the email", "emails"),
+         "FlowToolKit__Form_Template__c": ("the form", "forms"), "FlowToolKit__Form_Template_Page__c": ("1 page", "pages"), "FlowToolKit__Form_Template_Page_Section__c": ("1 section", "sections")}
+
+
+def kinds(state: dict, made_: bool) -> str:
+    """What is in the org by now, or what is not, by kind: a stop's question says the kinds, and never a line for each of forty sections (issue 441)."""
+    import chatbuild as cb
+    writes = [r for r in state.get("requests") or [] if r.get("kind") != "read" and not r.get("fix") and (r["step"] in (state.get("done") or [])) == made_]
+    count, out = collections.Counter(), {}
+    for r in writes:
+        kind = r.get("object") or r.get("type")
+        count[kind if kind in KINDS else cb.title(r)] += 1
+    for kind, n in count.items():
+        one, many = KINDS.get(kind, (kind, kind))
+        out[one if n == 1 else (many if "{}" in many else "{} " + many).format(n) if kind in KINDS else kind] = None
+    mine = {cb.title(r) for r in writes}
+    others = [x for x in made(state) if x not in mine] if made_ else state.get("then") or []
+    small = _small(others)
+    return onequestion.listed([*small, *out] if made_ else [*out, *small])
+
+
+def _small(titles) -> list[str]:
+    return [x[:1].lower() + x[1:] if x.startswith(("The ", "Page ", "Giving ", "Access ")) else x for x in titles]
 
 
 def whole(state: dict, out):
-    """Every stop and every question after the yes, whichever step wrote it, says all that is in the org by then and what is not: what its own words leave out is put in, right before what it asks."""
+    """Every stop that asks nothing, whichever step wrote it, says all that is in the org by then and what is not: what its own words leave out is put after them. One that asks says it itself (chatbuild.asks)."""
     text = out.get("tell_them") if isinstance(out, dict) else None
-    if not isinstance(text, str) or not state.get("says_who") or not state.get("root"):
+    if not isinstance(text, str) or out.get("question") or text.endswith("?") or not state.get("says_who") or not state.get("root"):
         return out
     there, rest = [x for x in made(state) if x not in text], left(state)
-    more = f"Made already: {'; '.join(there)}. " if there else ""
-    if rest and not any(x in text for x in rest) and " left. " not in text and (there or own(state)):
-        more += f"Not made: {'; '.join(rest[:MOST])}{f'; and {len(rest) - MOST} more' if len(rest) > MOST else ''}. "
+    more = f" Made already: {'; '.join(there)}." if there else ""
+    if rest and not any(x in text for x in rest) and (there or own(state)):
+        more += f" Not made: {kinds(state, False)}."
     if not more:
         return out
-    import samechange
-    asks = text.rstrip().removesuffix(samechange.plainyes.REPLY).rstrip()  # the word that writes is said last of all
-    at = max(asks.rfind(". ") + 2, asks.rfind("\n") + 1, 0) if asks.endswith("?") and re.search(r"\. |\n", asks) else None
-    new = f"{text.rstrip()} {more.rstrip()}" if at is None else text[:at] + more + text[at:]
+    new = text.rstrip() + more
     for holder, key in ((state, "stuck"), (state, "look_again"), (out, "next")):
         if isinstance(holder.get(key), str):
             holder[key] = holder[key].replace(text, new)
-    if out.get("question") and out["question"] == (state.get("question") or {}).get("id"):  # its id is its words
-        import chatbuild as cb
-        state["question"] = cb.question(new, state["question"]["turn"], like=state["question"])
-        out = {**out, "question": state["question"]["id"]}
     return {**out, "tell_them": new}
 
 
@@ -114,7 +132,7 @@ def finished(state: dict) -> None:
 def line(plan) -> str:
     """For the question asked after a stop: what is in the org of it already."""
     there = before(plan)
-    return f"Made already, before I stopped: {'; '.join(there)}. This goes on from there and makes none of it again." if there else ""
+    return f"Made already, before I stopped: {onequestion.listed(_small(there))}. This goes on from there and makes none of it again." if there else ""
 
 
 def then(old: dict, change: str | None) -> list[str]:

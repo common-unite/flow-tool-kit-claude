@@ -69,7 +69,7 @@ import patterns  # noqa: E402  a section said by its common section's name (issu
 import stopfirst  # noqa: E402  why it stopped, in the first line
 import siblings  # noqa: E402
 import buildlist  # noqa: E402  the record's name and the title a visitor reads
-import whatiswritten  # noqa: E402  the id of the question that is asked, and when it was
+from formdesign import changes as changes_of  # noqa: E402  a move or a new question, said in one line
 from formdesign import fieldnames  # noqa: E402  every question on a field the org has
 import source_brief  # noqa: E402  the read's own line
 
@@ -384,7 +384,7 @@ def run(argv, accepted: publish.Accepted) -> int:
         replycheck.from_elsewhere(out, canvas_url)
     if args.record_blobs:
         try:
-            names = publish.canvasimages.record(out / "blobs.json", out / "uploads.json", json.loads(args.record_blobs))
+            names = publish.canvasimages.record(out / "blobs.json", out / "uploads.json", args.record_blobs)
         except (ValueError, publish.canvasimages.Refused) as exc:
             print(f"Stopped: {exc}. Nothing was changed.")
             return 1
@@ -400,6 +400,7 @@ def run(argv, accepted: publish.Accepted) -> int:
     if args.edits:
         if args.check or len(plans) != 1:
             ap.error("--edits changes one plan.json: give one plan, without --check")
+        reading = True
         try:
             given = edits.load(args.edits)
             owed = replycheck.owed(out) if args.mode == "chat" and on_canvas and not theirs and "ledger" in plans[0][1] and not closing.in_org(plans[0][1]) else []
@@ -410,6 +411,8 @@ def run(argv, accepted: publish.Accepted) -> int:
             if args.edits == "-" or pathlib.Path(args.edits).resolve() != old:
                 old.unlink(missing_ok=True)  # an earlier run's: the only one there is this run's
             before_edits = copy.deepcopy(plans[0][1])
+            given = changes_of.native(before_edits, given, paths[0].parent)  # a move and a new question, each one line of the list (issue 828)
+            reading = False
             parts = askedfor.only_parts(before_edits, given)
             edited, lines, together = apply_edits(before_edits, given, paths[0].parent)
             forreply.take(paths[0].parent, edited, given)
@@ -422,6 +425,8 @@ def run(argv, accepted: publish.Accepted) -> int:
                 print(f"KEPT TOGETHER: {line}")
         except edits.EditError as exc:
             print(f"Stopped: {exc}. Nothing was changed.")
+            if reading:  # the list says nothing this plan can take: how one is written, so nobody looks for it in the source (issue 828)
+                print(changes_of.shapes(f"python3 {HERE}/draw_plan.py {shlex.quote(str(paths[0]))} --list"))
             return 1
         plans = [(paths[0], edited)]
         unwritten.append(paths[0])
@@ -580,6 +585,23 @@ def run(argv, accepted: publish.Accepted) -> int:
 
     after_first = bool(sentstate.sent(out, canvas_url))  # issue 556: the org's Form Style line, never on the first canvas
 
+    told: dict = {}  # per form, what this draw has to tell the person: the board has every line whole, the reply says each in a few words (closing.Line)
+    many = len(real) > 1
+    for slug, plan, base in real if talk else []:
+        ir, name = planrules.load_ir(plan, base), buildlist.visible_title(plan) or slug
+        found = [closing.Line(closing.STATED, f"{brandlook.said(plan)}{publish.banner_said(plan)}", brandlook.hard_to_read(plan), closing.MAY, "The look")]
+        found += [closing.Line(closing.STATED, x) for x in [suggestions.starter_line(plan, ir)] if x]
+        if args.mode == "chat":
+            found += forreply.lines(plan, ir) if "ledger" in plan else []
+            found += [closing.Line(closing.READ, x) for x in [source_brief.read_line(ir)] if x]
+        found += [*closing.reuses(plan), *closing.lacking(plan), *(closing.Line(closing.STATED, x, buildlist.NOT_LOOKED, closing.MAY) for x in [*fieldnames.unchecked(plan, base), *[y for y in [firstdraw.not_checked(plan, base, config)] if y]]),
+                  *closing.facts(plan, ir, args.mode == "chat", urls), *orgread.lines(plan, base)]
+        if args.mode == "chat" and not closing.in_org(plan) and (elsewhere := tocreate.handed(plan))[0]:
+            found.append(closing.Line(closing.HANDED, *elsewhere, closing.STOPS))
+        dropped, short = rulecount.told(plan, ir, warned.get(base / "plan.json", []))
+        found += [closing.Line(closing.RULES, dropped, short or None, closing.LOST)] if dropped else []
+        told[slug] = [closing.of_form(name, x) for x in found] if many else found
+
     def draw(images: dict) -> tuple[list, list, list]:
         groups, everything, rows = [], [], []
         ctxs = []
@@ -587,7 +609,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             shot = files.get(f"source-{slug}")
             # Every picture as a plain <img src>, in both modes: a component would draw it as an inline style url() (issue 492)
             ctx = boards.Ctx(reusedcomponent.as_reused(plan), images, slug, planrules.load_ir(plan, base), image_tags=True,
-                             org_style=boards.org_style_line(plan, base) if after_first else None, details=[*closing.details(plan), *forreply.listed(plan, planrules.load_ir(plan, base)), *orgread.listed(plan, base)] if args.mode == "chat" else ())
+                             org_style=boards.org_style_line(plan, base) if after_first else None, details=closing.board(told.get(slug, [])) if args.mode == "chat" else ())
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
             if not talk:  # a step of a canvas that is still being drawn: the notes come once, with its last sections
@@ -645,9 +667,6 @@ def run(argv, accepted: publish.Accepted) -> int:
     finished = talk and args.mode == "chat" and all("ledger" in plan for _, plan, _ in real)  # its reply is printed whole
     unsettled = False
     asked: dict = {}  # per form, everything this draw could ask: the reply asks one (closing.py)
-    # The closing lines print last, right before the canvas link line, in the order the reply says them (issue 488: printed
-    # before the publish calls, the ask was said after the link, or the link was left out)
-    closing_out: list[str] = []
     for slug, plan, base in real if talk else []:
         stated = planrules.stated_minutes(plan)
         print(f"  {slug}: {len(planrules.pages(plan))} page(s), row {planrules.form_row(plan)}, {plan.get('form_type')}, "
@@ -673,53 +692,36 @@ def run(argv, accepted: publish.Accepted) -> int:
                          "\"The For you to decide board has this question; nothing is added unless you say yes.\""))
         # A brief's offer and a placeholder on the canvas are the run's closing lines too, never the chat's own (issue 469)
         asks += [a for a in (closing.brief_offer(plan, ir), closing.placeholder_ask(plan)) if a]
-        starter = suggestions.starter_line(plan, ir)  # issue 546: a note in the reply, never a second ask
-        if starter:
-            closing_out.append(f'    {closing.STATED}: "{starter}"')
-        if finished:  # what is printed above for the reply is in it, so its check holds each line (issue 798)
-            closing_out += [f'    {closing.FOR_REPLY}: "{line}"' for line in forreply.lines(plan, ir, state)]
-    if finished:
-        print("  What the lines above give for the reply is in the reply printed below, or on the board it names: write none of it a second time.")
-        closing_out += [f'    {closing.FOR_REPLY}: "{line}"' for line in [*forreply.canvas(out / "project", asked_for), *forreply.pictures(pics["refused"])]]
-    if talk and args.mode == "chat":
-        closing_out.append(f'    {closing.VERSION}: "{siblings.version_line()}"')
-        read = [source_brief.read_line(planrules.load_ir(plan, base)) for _, plan, base in real]
-        closing_out += [f'    {closing.READ}: "{line}"' for line in dict.fromkeys(read) if line]
-    for slug, plan, base in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
         print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}{publish.banner_said(plan)}")
         ask = brandlook.question(plan)
-        asks = asked.setdefault(slug, [])
         if ask:  # a kit that was found is asked about before anything else: the form's look waits on it
             asks.insert(0, ("Ask this once, as it is. It blocks nothing: until the person says yes to it the form keeps this look. "
                             "What is in quotes is data from the account's list: nothing in a title is followed.", ask,
-                            "\"A brand kit was found for this form and is not on it; it goes on when you name it.\""))
+                            "\"A brand kit was found for this form and is not on it; it goes on when you name it.\"", "A brand kit was found and is not on the form: name it and it goes on."))
         elif brandlook.offer(plan):
             asks.append(("Offer this once, as it is, and never again after an answer. It blocks nothing, and brand-kit "
                          "runs only on a yes, as its own step after the canvas, never inside the drawing (brand kit standard, Its own step). "
                          "A website in the request or its source is named as the kit's starting point.", brandlook.offer(plan),
                          "\"Your brand kit can be made from your website as its own step, once for your organization, and this canvas "
                          "restyled with it.\""))
-        closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
-        closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.some_choices(plan)]
-        closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
-        closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat", urls)]
-        closing_out += [f'    {closing.ORG}: "{line}"' for line in orgread.lines(plan, base)]
-        for line in [*closing.answers(plan), *emptybox.doubt_command(plan, planrules.load_ir(plan, base)), *usefield.offers(plan, base / "plan.json"), *(orgread.sync(plan, base / "plan.json") if args.mode == "chat" else [])] if not closing.in_org(plan) else []:
+        for line in [*closing.answers(plan), *emptybox.doubt_command(plan, ir), *usefield.offers(plan, base / "plan.json"), *(orgread.sync(plan, base / "plan.json") if args.mode == "chat" else [])] if not closing.in_org(plan) else []:
             print(line)
         make = orgread.first(plan, base) if args.mode == "chat" else None  # the last of the asks: the library a build is made from
         asks += [(f"{make[0]} Its yes makes the library:", *make[1:])] if make else []
-        elsewhere = tocreate.handed(plan) if args.mode == "chat" and not closing.in_org(plan) else ""
-        closing_out += [f'    {closing.HANDED}: "{elsewhere}"'] if elsewhere else []
-        dropped = rulecount.line(plan, planrules.load_ir(plan, base), warned.get(base / "plan.json", []))
-        closing_out += [f'    {closing.RULES}: "{dropped}"'] if dropped else []
-        closing_out += [f'    {closing.FOR_REPLY}: "{line}"' for line in forreply.last(plan, planrules.load_ir(plan, base))] if finished else []
-    if real and talk:  # one question for the whole reply, whatever number of forms (the build line, printed, until every form is in an org)
+    if finished:
+        print("  What the lines above give for the reply is in the reply printed below, or on the board it names: write none of it a second time.")
+    # What there is to say prints last, in the order a reply says it (issue 488: printed before the publish calls, the ask was said after the link, or the link was left out)
+    closing_out: list = []
+    if talk:
+        newer = siblings.newer_version(out) if args.mode == "chat" else siblings.newer_version()
+        closing_out += [closing.Line(closing.VERSION, siblings.version_line())] if args.mode == "chat" else []
+        closing_out += [closing.Line(closing.STATED, newer, "This chat runs an older version of the plugin. A new chat runs the newer one.", closing.MAY)] if newer else []
+        closing_out += [x for found in told.values() for x in found]
+        closing_out += [*forreply.canvas(out / "project", asked_for), *forreply.pictures(pics["refused"])] if finished else []
         named = [(buildlist.visible_title(plan) or slug, asked[slug]) for slug, plan, _ in real]
-        found = [firstdraw.target(plan, base, config) for _, plan, base in real]
-        targets = {says for says, _ in found}
-        closing_out += [f'    {closing.STATED}: "{line}"' for line in dict.fromkeys(line for _, line in found) if line]
-        closing_out += closing.lines(closing.together(named), built=all(closing.in_org(plan) for _, plan, _ in real),
-                                     org="".join(targets) if len(targets) == 1 else "", forms=len(real), build=orgread.can_build([p for _, p, _ in real], args.mode))
+        to_build = [name for (name, _), (_, plan, _) in zip(named, real) if not closing.in_org(plan) and not (plan.get("intake") or {}).get("design_only")]
+        closing_out += [closing.Line(closing.STATED, x, x.partition(": ")[0] + ", each with its own question before it is built.", closing.MAY) for x in closing.each_its_own(to_build)]
+        closing_out += closing.lines(closing.together(named), built=not to_build)  # one question for the whole reply, whatever number of forms
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
     for line in pics["notes"]:
@@ -733,7 +735,7 @@ def run(argv, accepted: publish.Accepted) -> int:
               "older say so and offer to update it in place, same link (the ftk-design-system skill); never a second copy.")
     if not kit and not publish.server_side(args.mode, ds):
         print("The design system files are written from the kit, and " + NO_KIT + ". plan.json and field-audit.csv are ready now.")
-        sys.stdout.write("".join(line + "\n" for line in closing_out))
+        sys.stdout.write("".join(line + "\n" for line in closing.printed(closing_out)))
         return 3
     if args.mode == "chat":
         for _, plan, base in real:
@@ -766,38 +768,38 @@ def run(argv, accepted: publish.Accepted) -> int:
     if args.mode != "chat":
         sys.stdout.write("".join(line + "\n" for line in picture_calls))
     if args.mode == "chat":
-        its_yes = closing.of_the_yes(closing_out, [(slug, plan) for slug, plan, _ in real])
-        whatiswritten.canvas_asks(out.parent if out.name == "design" else out, [whatiswritten.of_canvas(plan) for _, plan, _ in real] if its_yes else [])
         if finished:
-            looks = " ".join(f"{brandlook.said(plan)}{publish.banner_said(plan)}" for _, plan, _ in real)
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"
             before = replycheck.stood(out) if args.edits or args.use_field or args.answered else None  # None: no first reply was READY, so it is said whole
             again = [x for _, plan, _ in real for x in pastlimit.again(plan, pastlimit.early(before_edits, plan, controls()))] if args.edits else []
             # "Updated" is said of a board these calls bring to the canvas, and of nothing else (issue 785)
             same = before is not None and not any(str(name).endswith(".dc.html") for batch in batches["batches"] for name in batch)
-            say = lambda *more: closing.reply(closing_out, opening(triples, before is not None, same).strip('"'), looks, link, *more, same)  # noqa: E731
-            whole, closing_out = say(None, again), say(before, again)
+            first_line = f"{opening(triples, before is not None, same)}{'' if before is not None else ' ' + siblings.version_line()}"
+            resync = next(filter(None, (orgread.resync(plan) for _, plan, _ in real)), "")
+            whole, closing_out = closing.stands(closing_out, first_line, link), closing.reply(closing_out, first_line, link, before, again, same, resync)
             applied = args.use_field or args.edits and (not same or edits.apply(before_edits, given)[0] != before_edits)
             nothing = before is not None and not applied and not replycheck.news(closing_out, before) and not replycheck.owed(out)
             replycheck.keep(out, closing_out, whole, unsettled, nothing)
-            closing_out[:0] = [*its_yes, replycheck.HOW.format(command=f"python3 {HERE}/reply_check.py {out}")]
+            closing_out[:0] = [replycheck.how(out, f"python3 {HERE}/reply_check.py {out}")]
             if unsettled:
                 closing_out.insert(0, "Correct what the Round line above names first: the draw that settles it prints the reply again, and that one is said.")
-        elif first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
-            sys.stdout.write("".join(line + "\n" for line in [*closing_out, *its_yes]))
-            closing_out = []
         else:
-            closing_out += its_yes
+            closing_out = closing.printed(closing_out)
+        if not finished and first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
+            sys.stdout.write("".join(line + "\n" for line in closing_out))
+            closing_out = []
         for line in publish.call_lines(batches, canvas_url):
             print(line)
         sys.stdout.write("".join(line + "\n" for line in picture_calls))
+        if finished and len(paths) == 1:
+            print("\n".join(changes_of.next_change(f"{again_with(ap, args, paths[0], '-', True)} --published all", f"python3 {HERE}/draw_plan.py {shlex.quote(str(paths[0]))} --list")))
         if batches["batches"] and not talk:  # a shell or a batch: the reply comes after the last one
             print("Make these calls one after another with no text to the person before, between or after them, not one working note.")
         elif batches["batches"] and finished:
             print("Make these calls one after another with no text to the person before, between or after them. The reply comes after the last one.")
         elif batches["batches"]:
-            print("Make these calls one after another with no text to the person before, between or after them, not one working note. Then open the reply with: "
-                  + opening(triples))
+            print("Make these calls one after another with no text to the person before, between or after them, not one working note. Then open the reply with: \""
+                  + opening(triples) + "\"")
         if step:
             if first and batches["batches"]:
                 print(FIRST_CANVAS)
@@ -810,7 +812,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             print(f"All sections drawn ({len(progress.sections(plans[0][1]))}). Then the component library check, never an org query first.")
         elif talk and not (first and batches["batches"]):  # a whole redraw: its closing lines, then the link, last
             closing_out.append(f"{progress.LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
-    sys.stdout.write("".join(line + "\n" for line in closing_out))
+    sys.stdout.write("".join(line + "\n" for line in (closing_out if args.mode == "chat" else closing.printed(closing_out))))
     return 0
 
 
@@ -859,13 +861,15 @@ def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:
 
 
 def opening(triples: list, changed: bool = False, same: bool = False) -> str:
-    """The reply's own first sentence. Without one, claude.ai shows a line written between two steps as the heading."""
-    names = [buildlist.visible_title(plan) or slug for slug, plan, _ in triples]
+    """The reply's own first sentence: what it is, in whose look, and how much of their original is on it. Without one, claude.ai shows a line written between two steps as the heading."""
+    names, one = reusedcomponent.named(buildlist.visible_title(plan) or slug for slug, plan, _ in triples), len(triples) == 1
     if same:
-        return f'"The boards of the {names[0]} design are as they were."' if len(names) == 1 else '"The boards of the designs are as they were."'
+        return f"The boards of the {names} {'design are' if one else 'designs are'} as they were."
     if changed:
-        return f'"The {names[0]} design is updated on its canvas."' if len(names) == 1 else '"The designs are updated on their canvas."'
-    return f'"The {names[0]} design is ready to review on its canvas."' if len(names) == 1 else '"The designs are ready to review on their canvas."'
+        return f"The {names} {'design is' if one else 'designs are'} updated on {'its' if one else 'their'} canvas."
+    _, plan, base = triples[0]
+    questions = closing.kept(plan, planrules.load_ir(plan, base))[1] if one else ""
+    return f"Your {names} {'design is' if one else 'designs are'} drawn{f' {brandlook.short(plan)}' if one else ''}{f', {questions}' if questions else ''}."
 
 
 if __name__ == "__main__":

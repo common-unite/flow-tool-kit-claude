@@ -35,9 +35,7 @@ Only for a new kit, after the picker, on its own and never folded into another q
 
 Shown in the same reply as the draft, for a new kit and for an update, and it ends the turn:
 
-> Shall I save this as the design system "<Title>" in your Claude account?
-
-The run adds how to reply. **The person's reply goes back word for word** in `--their-words`, whatever it says:
+The run prints the question. **The person's reply goes back word for word** in `--their-words`, whatever it says:
 
 | Their reply | What `confirm` does |
 |---|---|

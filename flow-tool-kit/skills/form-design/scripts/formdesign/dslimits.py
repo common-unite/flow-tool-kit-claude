@@ -45,6 +45,30 @@ PICKLIST_WORDS = {"radio": "radio buttons", "radiobuttons": "a button group", "i
 MULTI_WORDS = {"standard": "the two-list picker", "multiselectcheckbox": "check boxes", "selectallmultiselectcheckbox": "check boxes with Select all"}
 
 
+# The controls a question takes, as a plan writes them
+CONTROLS = ("TextInput", "TextArea", "FormattedInput", "NumberInput", "DateInput", "Picklist", "MultiPicklist", "Checkbox", "Address", "Repeater", "SignaturePad", "FileUpload", "ImageUpload", "Lookup",
+            "RichTextInput")
+# A control said in one word, and the (control, variant) the plan writes
+CONTROL_WORDS = {
+    "text": ("TextInput", "standard"), "long": ("TextArea", "standard"), "textarea": ("TextArea", "standard"),
+    "email": ("FormattedInput", "email"), "phone": ("FormattedInput", "phone"), "url": ("FormattedInput", "url"),
+    "number": ("NumberInput", "standard"), "currency": ("NumberInput", "currency"), "date": ("DateInput", "standard"),
+    "select": ("Picklist", "standard"), "dropdown": ("Picklist", "standard"), "radio": ("Picklist", "radio"),
+    "buttons": ("Picklist", "radiobuttons"), "multi": ("MultiPicklist", "multiselectcheckbox"),
+    "checkboxes": ("MultiPicklist", "multiselectcheckbox"), "checkbox": ("Checkbox", "standard"),
+    "consent": ("Checkbox", "attestation"), "file": ("FileUpload", "standard"), "image": ("ImageUpload", "standard"),
+    "signature": ("SignaturePad", "standard"),
+}
+
+
+def controls(given, near: str = "") -> str:
+    """What to write in place of a control that is none (issue 828). `near`: the component with nearly that name, said when no word of a person's is one."""
+    word = re.sub(r"[^a-z]", "", str(given or "").casefold())
+    word = {"radiobuttons": "radio", "radiobutton": "radio"}.get(word, word)  # the variant of that name is a button group, and nobody means one by it
+    found = CONTROL_WORDS.get(word) or (("Picklist", word) if word in PICKLIST_MOST else None)
+    return (f"; it is control {found[0]!r} with variant {found[1]!r}" if found else near) + f". A question takes: {', '.join(CONTROLS)}"
+
+
 def words(control: str, variant: str) -> str:
     """What a choice question's control is called in a reply."""
     return (PICKLIST_WORDS if control == "Picklist" else MULTI_WORDS).get(variant, variant)

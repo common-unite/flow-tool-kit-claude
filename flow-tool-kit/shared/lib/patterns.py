@@ -33,6 +33,7 @@ import difflib
 import functools
 import json
 import os
+import pathlib
 import re
 import sys
 
@@ -425,9 +426,17 @@ _TAKES_PART = re.compile(r"\b(campers?|child|kid|son|daughter|dependent|minor)\b
 _MAY_TAKE_PART = re.compile(r"\b(students?|athlete|player|youth|swimmer|dancer|mentee|scout|participants?|attendee)\b", re.I)
 
 
+def named_as(sec: dict) -> list[str]:
+    """[the common section, its variant] a spec's own line gave this section (`common_said`, "common contact" under the title Parent), [] when none did. Its word is final: read by the title, whoever
+    fills in the form was taken for the second person, and their answers were saved as that person's."""
+    return str((sec or {}).get("common_said") or "").split()
+
+
 def takes_part(sec: dict, perhaps: bool = False) -> bool:
     """Whether a section asks who takes part, not who fills in the form: a name beside a birthdate, an age or a grade, under a title or
     labels that say so. Several people in rows are household members; a phone or an email with no such title is someone to reach."""
+    if named_as(sec):
+        return named_as(sec) == ["second_person", "participant"]
     fields, repeats = _questions(sec)
     title, asks = _title_of(sec), [str(f.get("label") or "") for f in fields]
     if repeats or not fields or _SOMEONE_ELSE.search(title):
@@ -535,7 +544,9 @@ def match_section(sec: dict) -> list[dict]:
 
 
 def best_section(sec: dict, at_least: float = SURE) -> str | None:
-    """The common section this section is, when the match is sure enough; else None."""
+    """The common section this section is: the one its spec named, else when the match is sure enough; else None."""
+    if named_as(sec):
+        return named_as(sec)[0]
     found = match_section(sec)
     return found[0]["pattern"] if found and found[0]["confidence"] >= at_least else None
 
@@ -543,6 +554,8 @@ def best_section(sec: dict, at_least: float = SURE) -> str | None:
 def variant_of(pattern_id: str, sec: dict, before: tuple | list = ()) -> str | None:
     """The variant of its common section this section is: the guardian's signature or details, the second address of a form
     (`before`: the common sections already found on it); None: the plain shape."""
+    if named_as(sec)[:1] == [pattern_id] and named_as(sec)[1:]:
+        return named_as(sec)[1]
     fields, _ = _questions(sec)
     said = " ".join([_title_of(sec), *(s for f in fields for s in _said_by(f))])
     found = {"signature": "guardian" if re.search(r"\b(parent|guardian)\b", said, re.I) else None,
@@ -1250,6 +1263,26 @@ def _with_participant(entries: list, title: str, description: str) -> list:
     return [*entries[:at], theirs, *entries[at:]]
 
 
+CAPTURE_TYPES = ("text", "textarea", "email", "phone", "number", "currency", "date", "select", "radio", "checkboxes", "checkbox", "yesno", "signature", "file")  # the manual reader's words for them
+
+
+def capture_command(entries: list) -> str:
+    """The one command after this one, with the capture it takes: each section asked for is in it by its common name, and a page of their own questions shows its shape (issue 828)."""
+    first_pass = pathlib.Path(__file__).resolve().parents[2] / "skills" / "form-design" / "scripts" / "first_pass.py"
+    named = []
+    for e in entries:
+        lines = e.get("common") or [" ".join(filter(None, (e["pattern"], e.get("variant"))))]
+        differs = {"without": e["more_parts"]} if e.get("more_parts") and e["pattern"] != "consents" else {}  # a consent is a page of its own, whole
+        named += [{"common": name, **differs, **({"fields": [{"label": x, "type": "number" if x == "Age" else "<its type>", "required": True} for x in e["added"]]} if e.get("added") else {})} for name in lines]
+    own = {"name": "<the page's title>", "fields": [{"label": "<its words>", "type": "<%s>" % " | ".join(CAPTURE_TYPES), "required": True}]}
+    capture = {"platform": "brief", "form_name": "<the form's name>", "description": "<their words, whole>", "coverage": {"conditions": "none_exist"}, "pages": [*named, own]}
+    names = [s["id"] for s in sections()]
+    return ("Fill in each < > and run it. The last page is the shape of a section of their own questions: once for each, in its order, or left out; it can have "
+            "\"intro\": \"<text>\", \"show_when\": \"Date of birth::under 18\" and \"repeat\": true too, and a question \"options\": [\"A\", \"B\"] and \"help\". A common one can take "
+            "\"without\": [\"<a part>\"], \"labels\": {\"<a part>\": \"<their word>\"} and \"fields\" added to it; the common ones are %s.\n"
+            "python3 %s _forms/brief-<short-name> --capture - <<'CAPTURE'\n%s\nCAPTURE" % (", ".join(names), first_pass, json.dumps(capture, ensure_ascii=False)))
+
+
 def brief_start(description: str, person_words: str = "") -> dict:
     """Where a chat starts for a plain description (ftk-start brief mode): {"first_reply": draw now, or the one open
     question (first_reply); "asked": the common sections the description
@@ -1293,6 +1326,7 @@ def brief_start(description: str, person_words: str = "") -> dict:
     starter = starter_template(description)
     if starter:
         out["starter"] = starter
+    out["next"] = capture_command(entries)
     people = [p for p in asked if p in OTHER_PEOPLE]
     if people:
         out["contact_records"] = record_plan(people, person_words=" ".join([description, person_words]))

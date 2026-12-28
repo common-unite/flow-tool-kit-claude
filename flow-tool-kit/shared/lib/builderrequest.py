@@ -672,19 +672,6 @@ def keeps_version(design):
     return next((v for k, v in (design or {}).items() if k.endswith("Active__c")), None) is not False
 
 
-def deploy_ask(design, org_name, record=None, form_object=None, object_api_name=None):
-    """The yes a deploy waits for, in one message: the org, the form, its object, new or update, and a Form Object added"""
-    label = design.get("Label") or design.get("QualifiedApiName")
-    sections = [s for k, v in design.items() if k.endswith("sections__r") for s in v or []]
-    fields = sum(len(next((v for k, v in s.items() if k.endswith("fields__r")), None) or []) for s in sections)
-    what = (f"update the metadata form {label} in {org_name} (stored as {record['formName']})" if record else
-            f"deploy {label} to {org_name} as a new metadata form")
-    words = f"May I {what}: {len(sections)} section{'s' if len(sections) != 1 else ''}, {fields} field{'s' if fields != 1 else ''}, on {object_api_name}?"
-    if not form_object:
-        words += f" {object_api_name} has no Form Object yet, so it is set up for forms first (one Form Object added)."
-    return words + " Every template that uses the form shows the change." + (f" {VERSION_RECORD}" if keeps_version(design) else "")
-
-
 def wait_deployments(org, ids, seconds=WAIT_SECONDS, every=WAIT_EVERY, query=None, sleep=None, clock=None):
     """Claude Code: read the deployments' status every few seconds until each is done or the time is up. Returns
     (states, done, failures). Chat never calls this: it reads deployment_soql once a turn."""

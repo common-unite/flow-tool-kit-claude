@@ -15,6 +15,7 @@ spec, which build-template needs before it builds a Repeater or Table section.
 
 Python 3 standard library only. Works the same in claude.ai chat (code execution) and Claude Code.
 """
+import difflib
 import json
 import re
 from xml.sax.saxutils import escape
@@ -498,12 +499,18 @@ def iter_text(value, path=""):
             yield from iter_text(v, "%s[%d]" % (path, i))
 
 
+def not_one(name, known, of):
+    """A property that is none, with those there are, the nearest first (issue 828: the refusal named a page, and the page was read whole for one name)."""
+    near = difflib.get_close_matches(str(name), [str(x) for x in known], n=3, cutoff=0.5)
+    return "%s is not a property of %s.%s It has: %s" % (name, of, " The nearest: %s." % ", ".join(near) if near else "", ", ".join(sorted(map(str, known))))
+
+
 def check_extra(spec, known, where_label):
     """spec['extra']: any other property by its API name, checked against the kind's known list."""
     out = []
     for name in (spec.get("extra") or {}):
         if name not in known:
-            out.append(error("extra", "%s is not a %s property (see references/properties.md)" % (name, where_label)))
+            out.append(error("extra", not_one(name, known, "a " + where_label)))
     return out
 
 
@@ -669,7 +676,7 @@ def check_flow_common(spec, known):
                            "Insert Collection; bind Prefill Collection to a record collection to keep them on Back"))
     for prop, value in (flow.get("properties") or {}).items():
         if prop not in known:
-            out.append(error("flow", "%s is not a property of this component (see references/properties.md)" % prop))
+            out.append(error("flow", not_one(prop, known, "this component")))
             continue
         declared, role = known[prop][0], known[prop][1]
         if role == "outputOnly":

@@ -113,7 +113,7 @@ The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace
 
 | Surface | What works |
 |---|---|
-| claude.ai chat (code execution on) | Everything up to an approved design: the org's component library (with a Salesforce connector), design system install from the plugin's own files, reading a saved source or a brief, brand kit, `plan.json` and the review canvas. Then the build, through the connector, in any org after a yes that names it (What chat builds) |
+| claude.ai chat (code execution on) | Everything up to the design on its canvas: the org's component library (with a Salesforce connector), design system install from the plugin's own files, reading a saved source or a brief, brand kit, `plan.json` and the review canvas. Then the build, through the connector, in any org after a yes that names it (What chat builds) |
 | Claude Code (local or on the web) with the Salesforce CLI | All of the above, plus what only a deploy does: metadata form components, Form Labels, custom LWCs, Apex, site pages, and the headless checks |
 
 ## Done when

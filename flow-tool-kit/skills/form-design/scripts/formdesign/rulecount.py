@@ -8,6 +8,7 @@ import re
 
 from . import planrules  # noqa: F401  it puts the shared lib on the path
 import checked  # noqa: E402
+import reusedcomponent  # noqa: E402  names in one phrase
 
 WARNED = re.compile(r"^(\d+) show/hide rules in the plan, (\d+) in the source")
 MOST = 5
@@ -48,7 +49,7 @@ def added(plan: dict, ir: dict, check) -> list[str]:
             parts += [(section, section.get("Header_Title__c") or section.get("Title__c") or "A section"), *((f, f.get("label")) for f in section.get("fields") or [])]
         for part, name in parts:
             rule, here = part.get("condition"), asks(part)
-            if not isinstance(rule, dict) or part.get("added"):
+            if not isinstance(rule, dict) or part.get("added") or planrules.persons_rule(rule, ir):
                 continue
             reads = {str(c.get("source_id") or c.get("age_of") or owner.get(checked.bare(c.get("field"))) or "") for c in rule.get("conditions") or [] if isinstance(c, dict)}
             known = [i for i in here if i in asked]
@@ -62,11 +63,15 @@ def added(plan: dict, ir: dict, check) -> list[str]:
 
 
 def line(plan: dict, ir: dict | None, warnings: list = ()) -> str:
-    """One statement, "" when every rule of the original is here as it was, none was added and the draw's own check had nothing to say. Two counts that are the same by
+    return told(plan, ir, warnings)[0]
+
+
+def told(plan: dict, ir: dict | None, warnings: list = ()) -> tuple[str, str]:
+    """(one statement, the same in the reply's few words), "" when every rule of the original is here as it was, none was added and the draw's own check had nothing to say. Two counts that are the same by
     chance say nothing (issue 748: 14 in the original, 3 of them left out, and 14 tags on the canvas)."""
     counts = next((m for m in map(WARNED.match, map(str, warnings)) if m), None)
     if not ir:
-        return ""
+        return "", ""
     shown: dict = {}
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
@@ -82,7 +87,7 @@ def line(plan: dict, ir: dict | None, warnings: list = ()) -> str:
     owner = grouprules.owners(check)
     rules = planrules.source_rules(ir)  # counted as the read's line counts them: one count in the whole reply (issue 743: 25, 14, 4 and 10)
     if rules is None or not rules and check.source.unread("conditions"):  # nobody could read them: not the same as an original that has none
-        return ""
+        return "", ""
     ids = {f.get("id") for f in ir.get("fields") or []}
     counted, always, other, compared = dict.fromkeys(("kept", "always", "hidden", "nowhere"), 0), [], [], {}
     for merged in rules:  # each rule is in one group: the parts add up to the whole
@@ -114,10 +119,20 @@ def line(plan: dict, ir: dict | None, warnings: list = ()) -> str:
     always, more = list(dict.fromkeys(always)), added(plan, ir, check)
     brief = str((plan.get("source") or {}).get("platform") or "").lower() == "brief"
     if brief:  # no document came with it: the rules are the person's own words, which the design writes as real rules, and none is to be compared with another's (issue 814)
-        differ, more = [], []
+        differ = []
     if not (counts and rules and not brief or more) and counted["kept"] == len(rules):
-        return ""
+        return "", ""
     one = lambda n, single, many: f"{n} {single if n == 1 else many}"  # noqa: E731
+    named_more = f"{'; '.join(more[:MOST])}{f'; and {len(more) - MOST} more' if len(more) > MOST else ''}."
+    some = lambda names: reusedcomponent.some([f"\u201c{x}\u201d" for x in names])  # noqa: E731
+    does = lambda names, verb: verb + "s" if len(names) == 1 else verb  # noqa: E731
+    short = " ".join([x for x in (
+        always and f"{some(always)} always {does(always, 'show')} here, because I could not copy {'the rule you gave' if brief else 'your original’s rule'}.",
+        more and f"I added {one(len(more), 'rule', 'rules')} {'you did not ask for' if brief else 'your original does not have'}: {more[0]}{f', and {len(more) - 1} more' if len(more) > 1 else ''}.",
+        differ and f"Check when {some(differ)} {does(differ, 'show')}: I could not match your original’s rule.",
+        counted["hidden"] and f"{one(counted['hidden'], 'rule of your original reads', 'rules of your original read')} a value people never see, so {'it is' if counted['hidden'] == 1 else 'they are'} left out.") if x][:2])
+    if brief and counted["kept"] == len(rules):  # what was asked for is here, so only the design's own is news (issue 815)
+        return f"I added {one(len(more), 'show and hide rule', 'show and hide rules')} you did not ask for: {named_more}", short
     whose = "The form was to have" if brief else "Your original has"
     out = f"{whose} no show and hide rules." if not rules else f"{whose} {one(len(rules), 'show and hide rule', 'show and hide rules')}, and " + (
         "every one is on this form." if counted["kept"] == len(rules) else f"{one(counted['kept'], 'is', 'are')} on this form.")
@@ -134,5 +149,5 @@ def line(plan: dict, ir: dict | None, warnings: list = ()) -> str:
     elif rules and counted["kept"] == len(rules):
         out += " Each question still shows when your original shows it."
     if more:
-        out += f" {one(len(more), 'rule is', 'rules are')} added here, not in your original: {'; '.join(more[:MOST])}{f'; and {len(more) - MOST} more' if len(more) > MOST else ''}."
-    return out
+        out += f" {one(len(more), 'rule is', 'rules are')} added here, {'which you did not ask for' if brief else 'not in your original'}: {named_more}"
+    return out, short

@@ -392,7 +392,8 @@ def apply(plan: dict) -> list[str]:
     return lines
 
 
-def line(plan: dict) -> str:
+def line(plan: dict) -> tuple[str, str]:
+    """(what is said of a page that was split, or that is still very long, the same in the reply's few words)."""
     labels, said = [str(p.get("Page_Label__c") or "") for p in planrules.pages(plan)], []
     for split in _splits(plan):
         into = [t for t in split["into"] if t in labels]
@@ -408,4 +409,9 @@ def line(plan: dict) -> str:
             page, most = f"The page {row['page']}" if row["page"] else "The page", dslimits.page_height(len(labels))
             said.append(f"{page} is {row['height']:,} px long, and the design system's own are at most {most:,}" + (
                 ": it holds one section, and a section is never cut in two." if row["one"] else ". Say so and I will make two pages of it."))
-    return " ".join([*said, *back])
+    long = [r for r in plan.get("long_pages") or [] if r["page"] in labels or not r["page"]]
+    short = f"I split what was one very long page, so the form has {len(labels)} pages." if back else ""
+    if long and not back:
+        page = f"The page “{long[0]['page']}”" if long[0]["page"] else "The page"
+        short = f"{page} is very long." + ("" if long[0]["one"] else " Say “split it” for two pages.")
+    return " ".join([*said, *back]), short

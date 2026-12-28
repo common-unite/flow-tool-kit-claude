@@ -15,16 +15,17 @@ import copy
 import pathlib
 import re
 
-from . import askedfor, closing, conditions, consistency, emptybox, firstdraw, planrules, replycheck
+from . import askedfor, closing, conditions, consistency, emptybox, firstdraw, planrules
 import buildlist  # noqa: E402
+import onequestion  # noqa: E402
 import orgrows  # noqa: E402
 import savedlibrary  # noqa: E402
 
 WRITES = ("org-facts.json",)  # what `take` leaves beside a plan (orgfacts.STORE)
 NOT_WHOLE = "It does not hold all that a build asks yet, so a build starts with that resync."
 NONE_YET = ("Your org's component library is not here, so nothing on this form was checked against your org.",
-            "Shall I make your org's component library first? That is one read of your org, and nothing in it is changed. Then I check this form against it, show you what that changes, and build it on your yes.",
-            "Before a build I make your org's component library, from one read of your org.")
+            onequestion.put(["A build starts from your org's component library: one read of your org, and nothing in it is changed. Then I check this form against it and show you what that changes."], "make", "your org's component library first")["text"],
+            "Before a build I make your org's component library, from one read of your org.", buildlist.NOT_LOOKED)
 
 
 def builder(name: str):
@@ -71,8 +72,7 @@ def take(plans: list, audiences) -> list[str]:
             continue
         if not read.get("other"):
             design.numbered(trial, library, read)
-        read.update(synced=library.index.get("last_refresh"), me=builder("fromlibrary").owner(library)["said"],
-                    signs_in=builder("whichorg").before(builder("fromlibrary").owner(library)))
+        read.update(synced=library.index.get("last_refresh"), me=builder("fromlibrary").owner(library)["said"])
         asks = {f.get("source_id"): f for _, _, f in conditions.iter_fields(trial)}
         for m in trial.get("library_matches") or []:  # one the spec run took from the library, before this
             f = asks.get(m.get("source_id")) or {}
@@ -129,35 +129,32 @@ def renamed(before: dict, plan: dict) -> None:
     plan["intake"]["org_read"] = walk(read)
 
 
-def lines(plan: dict, folder: pathlib.Path) -> list[str]:
-    design = builder("orgdesign")
-    if not design or not asked(plan) or closing.in_org(plan):
+def _here(plan: dict) -> bool:
+    return bool(builder("orgdesign") and asked(plan) and not closing.in_org(plan))
+
+
+def lines(plan: dict, folder: pathlib.Path) -> list[closing.Line]:
+    if not _here(plan):
         return []
-    read = plan["intake"]["org_read"]
-    # Asked on the form's first reply, whatever the library lacks and however many draws came before that reply (issue 770)
-    offer = orgrows.RESYNC if replycheck.was_sent(folder) else orgrows.OFFER
-    age = [" ".join([orgrows.synced(read.get("synced")), offer, *([f"{read['of_another']}, so what it says of your fields can differ from it: a build starts with that resync."] if read.get("of_another") else [NOT_WHOLE] if read.get("not_whole") else [])])]
+    read, about = plan["intake"]["org_read"], []
     title = str(((plan["intake"].get("library") or {}).get("title")) or "").strip()
-    age = [" ".join([f"The library I used is \"{title[:120]}\"{closing.follows(plan)}.", *age])] if title else age  # by name, always: a folder can hold one this request did not name (issue 753)
-    return age + ([read["signs_in"]] if read.get("signs_in") and not read.get("other") else []) + design.short(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])[0]
+    if title:  # by name, always: a folder can hold one this request did not name (issue 753)
+        about.append(closing.Line(closing.ORG, f"The library I used is \"{title[:120]}\"{closing.follows(plan)}."))
+    if read.get("of_another"):
+        about.append(closing.Line(closing.ORG, f"{read['of_another']}, so what it says of your fields can differ from it: a build starts with a resync.", "Your org's library was made from another org, so a build reads your org again first.", closing.ACCESS))
+    elif read.get("not_whole"):
+        about.append(closing.Line(closing.ORG, NOT_WHOLE))
+    return about + [closing.Line(closing.ORG, line, short, rank, board) for board, line, short, rank in builder("orgdesign").told(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])]
 
 
-def listed(plan: dict, folder: pathlib.Path) -> list[tuple[str, list[str]]]:
-    """What the notes board lists for the lines above that only count."""
-    design = builder("orgdesign")
-    return design.short(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])[1] if design and asked(plan) and not closing.in_org(plan) else []
+def resync(plan: dict) -> str:
+    """The library's age, and that it can be read again, for a form's first reply alone, whatever the library lacks and however many draws came before that reply (issue 770)."""
+    return f"{orgrows.synced(plan['intake']['org_read'].get('synced'))} {orgrows.OFFER}" if _here(plan) else ""
 
 
 def first(plan: dict, folder: pathlib.Path) -> tuple | None:
     """The ask of a new form whose org is known and whose library is not here."""
     return NONE_YET if firstdraw.org_line(folder) and not closing.in_org(plan) and not asked(plan) and builder("fromlibrary") else None
-
-
-def can_build(plans: list, mode: str) -> bool | None:
-    """Whether a yes to this reply builds in this chat: a library is there for every form. False when they asked for the design alone (the spec's `build: design only`)."""
-    if any((p.get("intake") or {}).get("design_only") for p in plans):
-        return False
-    return True if mode == "chat" and all(asked(p) for p in plans) else None
 
 
 def sync(plan: dict, path: pathlib.Path) -> list[str]:
@@ -166,11 +163,3 @@ def sync(plan: dict, path: pathlib.Path) -> list[str]:
     if library is None or closing.in_org(plan) or not (asked(plan) or first(plan, path.parent)):
         return []
     return ["IF THEY SAY YES TO " + ("A RESYNC" if asked(plan) else "MAKING THE LIBRARY") + ", and only then. It is the one read of the org there is:", *(f"  {x}" for x in library.sync(plan, path))]
-
-
-def says(plan: dict) -> str | None:
-    """The org the build's question names, as the library has it; "" when the form is for another one; None when no library says."""
-    read = (plan.get("intake") or {}).get("org_read") or {}
-    if not read.get("name"):
-        return None
-    return "" if read.get("other") else f"{read['name']} ({'a sandbox or scratch org' if read['sandbox'] else 'production'})"
