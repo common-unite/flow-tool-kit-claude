@@ -6,7 +6,7 @@ rows of their own. So the plan is held beside three others: as it was before the
     a value the edits changed       as the rules settle it
     a value they did not            as it was, whatever the rules make of it
     a question the edits added      whole, as the rules settle it, and so is one whose field or control they changed: its width and settings go by that
-    something only the rules added  kept when it comes with the edits (the new answer's place in the submission map), not when the rules add it without them too
+    something only the rules added  kept when it comes with the edits (the new answer's place in the submission map), not when the rules add it without them too, and never how the live form's steps look
     pages, sections, questions      those of the edited plan, in its order
 
 What the plan keeps of itself (notes, principles, what was asked) is as settled. Python 3 standard library only.
@@ -18,6 +18,7 @@ import copy
 MADE_OF = ("field", "object", "control", "variant", "component_type")  # another one is another question
 OWN_NOTES = {"build", "ledger", "spec", "notes", "questions", "decisions", "dropped", "gaps", "principles", "keep", "canvas_url", "library_matches", "brand_board", "intake", "drawn", "asked",
              "asked_pages", "changes_from_source", "corrected", "page_split", "unsettled_rules", "suggestions", "images", "images_from_kit", "at_first", "past_limit", "which", "left_out"}
+STEPS = ("Stage_Indicator_Type__c", "Stage_Mode_Layout__c")  # how its steps look: a page more is no reason to change it (issue 830)
 NONE = object()
 
 
@@ -73,4 +74,7 @@ def keep(before: dict, edited: dict, settled: dict, alone: dict) -> dict:
         found = settled.get(key, NONE) if key in OWN_NOTES else _value(*(x.get(key, NONE) for x in (before, edited, settled, alone)))
         if found is not NONE:
             out[key] = copy.deepcopy(found)
+    for key in STEPS:
+        if isinstance(out.get("template"), dict) and key not in (edited.get("template") or {}):
+            out["template"].pop(key, None)
     return out

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shlex
 
 import chatbuild
@@ -22,6 +23,7 @@ import newquestion
 import onequestion
 import ownheader
 import plainyes
+import rulelogic
 import siblings
 import whichorg
 import whoopens
@@ -124,13 +126,27 @@ def made(state: dict, shown: int = 1) -> list[str]:
     if state.get("updated"):
         if state["updated"] == [ownheader.NOTHING]:
             return [f"Looked at {name} in {org}{whichorg.after(state)}: nothing had to change."]
-        changes = [onequestion.shorter(onequestion.plainly(newquestion.in_short(x.removeprefix("- "))), 25) for x in state["updated"]]
-        first, left = changes[:max(shown, 1)], len(changes) - max(shown, 1)
+        said = sorted(state["updated"], key=lambda x: not newquestion.NAMED.search(x))  # what is asked twice now, or stays for them to take off, comes before anything about looks and is never counted (issue 830)
+        must = [bool(newquestion.NAMED.search(x)) for x in said]
+        shown = max(shown, sum(must)) if shown else 0
+        changes = [y if always else onequestion.shorter(newquestion.DOWN.sub("", y), 25) for x, always in zip(said, must) for y in [onequestion.plainly(newquestion.in_short(rulelogic.is_right(x).removeprefix("- ")))]]
+        changes = [y if y[-1] in ".!?" else y + "." for y in changes]
+        first, rest = changes[:max(shown, 1)], said[max(shown, 1):]
+        right = [x for x in rest if rulelogic.only_mended(x)]
+        first[-1] += "".join(f" And {onequestion.plainly(x)}." for x in put_right(right))
+        left = len(rest) - len(right)
         first[-1] += f" And {left} more change{'' if left == 1 else 's'}." if left > 0 else ""
         start = f"Done, in {org}{whichorg.after(state)}. This changed on {name}:"
         return [start, *(f"- {x}" for x in first)] if shown else [f"{start} {first[0]}"]
     of = onequestion.listed([x for x in (count(chatbuild.PAGE, "page"), count(chatbuild.SECTION, "section")) if x])
     return [f"Built in {org}{whichorg.after(state)}: {name}{f', {of}' if of else ''}. To see it, open the Form Templates tab, then {name}, then Preview Form."]
+
+
+def put_right(lines: list) -> list[str]:
+    """What the plugin put right beside what was asked, by name: a count says nothing of a rule they said yes to."""
+    pay = [x for x in lines if rulelogic.WRONG["Payment_Conditions__c"] in x]
+    names = [(re.findall(r'"([^"]+)"', x) or [x.split(": ")[0].rsplit(", ", 1)[-1]])[-1] for x in lines if x not in pay]
+    return [*([f"{onequestion.listed(names)} show{'s' if len(names) == 1 else ''} to the right people now"] if names else []), *(["the payment is asked of the right people now"] if pay else [])]
 
 
 def lines(state: dict, words: dict, more=(), ask: str | None = None) -> list[str]:
@@ -203,7 +219,7 @@ def end(out: dict, state: dict, file) -> dict | None:
     left = {k: v for k, v in {**out, **words}.items() if k not in ("then", "say_first", "say_last", "open_it", "reused", "follow_ups", "compared", "next", "behind", "library_offer")}
     files = attach(words)
     left.update({**({"attach": files} if files else {}), "details": keep(words, file)})
-    if state.get("updated") and "canvas" in left:
+    if "changeform.py" in str(left.get("canvas")):
         return {"left": {**left, "next": "do canvas: it prints the reply, whole, and that is the one that is sent"}, "reply": None}
     first = [*(["do canvas first"] if "canvas" in left else []), *(["attach each file of attach to the reply"] if files else []), "send the reply below, whole, and nothing of yours beside it"]
     return {"left": {**left, "next": ", then ".join(first)}, "reply": lines(state, words, [words.get("behind")], words.get("library_offer"))}

@@ -1125,7 +1125,7 @@ def email_boards(ctxs: list, images: dict) -> list:
                 continue
             # The letterhead holds the pictures the plan names, as the form does, and no photo of the package's
             drawn = {role: images.get(role) for role in ("logo", "banner") if c.pictures.get(role, "shown") == "shown"}
-            body = letterhead.inner_body(letterhead.html(email, drawn, emails.get("letterhead") or {},
+            body = letterhead.inner_body(letterhead.html(email, drawn, {**letterhead.organization(c.plan), **(emails.get("letterhead") or {})},
                                                          {**c.style, "brand": c.style["brand"] if planrules.brand_asked(c.plan) else letterhead.DEFAULT_BRAND}))
             cards.append(raw(f'<div style="display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 24px; font-weight: 400; '
                              f'color: {c.style["heading_color"]}">{esc(c.title)}</h2><p style="margin: 0; font-size: 14px; color: #353535">{esc(use)} · '

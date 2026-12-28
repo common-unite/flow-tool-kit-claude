@@ -19,6 +19,7 @@ import pathlib
 import re
 import shlex
 
+from .builtchange import in_org  # noqa: F401  asked here by the replies and the reads
 from . import built, conditions, steptables  # the shared lib is on the path through built
 import buildlist  # noqa: E402  what the build creates, the builder's own list
 import chatcreates  # noqa: E402  what a chat can add to a list
@@ -33,6 +34,7 @@ STATED = "Not asked in this reply, which has its one ask: say it as one statemen
 # Issue 528: the build step was the chat's own line, and every 2.2.53 brief reply worded it as a second ask ("Tell me which
 # org it goes in"). The draw prints it, said as printed; which org is asked only when the build starts (asking.md)
 BUILD = "Nothing is in Salesforce yet. When it looks right, say build it."  # the ask for a build, whose own question is the one a yes writes on (issue 827)
+NOT_ON_IT = "Your form does not have this yet. When you want it there, say put it on the form."
 BUILD_SAID = "The build line, said once as printed, a statement before the one ask, never a question about the org"
 # A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
 PLACEHOLDER = held.PLACEHOLDER  # one rule with the build, whose question names each one left (issue 740)
@@ -546,12 +548,6 @@ def tables(plan: dict) -> list[str]:
              if (s.get("Component_Type__c") or s.get("component_type")) == "Table" and (s.get("checked") or {}).get("by") != "table.py"]
     return [f"{title} is a table, and its rows open in a window with a form of their own. That form has to be in your org before I can build this one. "
             "Shown as repeating questions on the page instead, it needs nothing first." for title in waits]
-
-
-def in_org(plan: dict) -> bool:
-    """The form is in an org: build-template wrote the template's id into the plan (plan-keys.md, build.template_id)."""
-    build = plan.get("build")
-    return isinstance(build, dict) and bool(build.get("template_id"))
 
 
 def blanks(plan: dict) -> dict:

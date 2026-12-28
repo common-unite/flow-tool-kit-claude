@@ -31,7 +31,7 @@ LINES, ROOM, LINE = 8, 150, 30  # the short shape: statements, words in all, wor
 LEAD = ("I will make this in ", "I will finish this in ", "I will change this on ")  # how a build's question starts
 ENOUGH = ((6, 4, 3), (2, 1))  # how many names a statement shows, tried in this order
 QUOTED = re.compile(r'("[^"\n]*"|\u201c[^\u201d\n]*\u201d)')
-WHY = re.compile(r"\A(?:[^\n]* I ask again:|Changed from an earlier draft of this(?: \(\d+ drafts\))?: [^\n]*)\n")  # the one line that can stand above it (whatiswritten.Asked.changed)
+WHY = re.compile(r"\A(?:[^\n]* I ask again:|Changed since I first wrote this: [^\n]*)\n")  # the one line that can stand above it (whatiswritten.Asked.changed)
 IN_BRACKETS = re.compile(r" \((?:API name )?(?:\w+\.)?[A-Za-z]\w*_\w+(?:, on [^()]*)?\)")  # an API name after the label it belongs to
 A_NAME = re.compile(r"(?<![\w.])(?:\w+?\.)?(?:[A-Za-z]\w*?__)?([A-Za-z]\w*?)__(?:c|mdt|pc|r|e|x)\b|\b[A-Za-z][A-Za-z0-9]*?__([A-Za-z]\w*)|(?<![\w.@/#-])(?![A-Z0-9_]+\b)([A-Za-z]\w*?_\w+)\b(?![\w.-]*@)")
 
@@ -58,22 +58,27 @@ def count(text) -> int:
 
 def brief(name, most: int = 7) -> str:
     found = str(name or "").strip().rstrip(" :*?").split()
-    return " ".join(found) if len(found) <= most else " ".join(found[:most]).rstrip(",;:.") + "..."
+    if len(found) <= most:
+        return " ".join(found)
+    cut = " ".join(found[:most])
+    whole = cut[:cut.rfind("(")].strip() if cut.count("(") > cut.count(")") else ""  # never half of what stands in brackets
+    return (whole or cut).rstrip(",;:.") + "..."
 
 
-PARTS = re.compile(r"; |, (?=its? )")  # what one thing has of its own in a list of changes
+PARTS = r"; |, (?=its? )"  # what one thing has of its own in a list of changes
+BRACKETED = re.compile(r"\([^()]*\)")
 SHORT_WORD = re.compile(r"(?:^|\s)(?:[A-Za-z]{1,2}|(?i:dept|assoc|inc|corp|univ|prof|natl|intl|jr|sr))\.$")  # "St. Mary", "J. Doe", "Spring Dept. Form": no sentence ends there
 
 
 def _apart(text: str, mark: str) -> list[str]:
-    """The text at each `mark`, never inside somebody's quoted words."""
-    out: list = []
-    for x in re.split(mark, text):
-        if out and (out[-1].count('"') % 2 or SHORT_WORD.search(out[-1])):
-            out[-1] = f"{out[-1]}{' ' if out[-1].endswith('.') else ', '}{x}"
-        else:
-            out.append(x)
-    return out
+    """The text at each `mark`, never inside somebody's quoted words or brackets."""
+    out, at = [], 0
+    for m in re.finditer(mark, text):
+        so_far = text[at:m.start()]
+        if not (so_far.count('"') % 2 or so_far.count("(") > so_far.count(")") or SHORT_WORD.search(so_far)):
+            out.append(so_far)
+            at = m.end()
+    return [*out, text[at:]]
 
 
 def sentences(line: str, most: int = LINE - 1) -> list[str]:
@@ -88,11 +93,28 @@ def sentences(line: str, most: int = LINE - 1) -> list[str]:
 
 
 def shorter(line: str, most: int = LINE - 1) -> str:
-    """A line inside `most` words: whole parts of it, and how many more there are. One part alone that is longer keeps its first whole clauses, and one that has none stays as it is: no line ends in the
+    """A line inside `most` words: what stands in brackets gives way first, whole, then whole parts of it, and how many more there are. One part alone that is longer keeps its first whole clauses, and one that has none stays as it is: no line ends in the
     middle of what it says."""
     if count(line) <= most:
         return line
-    parts, kept = PARTS.split(line), []
+    said = QUOTED.split(line)
+    for x in sorted((m[0] for part in said[::2] for m in BRACKETED.finditer(part) if count(m[0]) > 2), key=count, reverse=True):
+        said = [part if n % 2 else part.replace(x, "(and more)", 1) for n, part in enumerate(said)]
+        if count(whole := "".join(said)) <= most:
+            return whole
+    if not (cut := _parts_of(line, most)):
+        return line
+    for n in (7, 5, 3):
+        if ":" not in line or ":" in cut:
+            return cut
+        fewer = QUOTED.sub(lambda m: f"{m[0][0]}{brief(m[0][1:-1], n)}{m[0][-1]}" if count(m[0]) > n else m[0], line)  # its place alone would be left, and nothing of what it is: the words it quotes give way
+        cut = fewer if count(fewer) <= most else _parts_of(fewer, most) or cut
+    return cut if ":" in cut else fewer
+
+
+def _parts_of(line: str, most: int) -> str:
+    """The whole parts of a line there is room for, and how many more there are. "" when not one clause of it fits."""
+    parts, kept = _apart(line, PARTS), []
     while parts and count("; ".join([*kept, parts[0]])) <= most - 3:
         kept.append(parts.pop(0))
     if not kept:
@@ -100,7 +122,7 @@ def shorter(line: str, most: int = LINE - 1) -> str:
         while clauses and count(", ".join([*kept, clauses[0]])) <= most - 5:
             kept.append(clauses.pop(0))
         if not kept:
-            return line
+            return ""
         kept = [", ".join(kept) + ", and more" * bool(clauses)]
     return "; ".join(kept) + (f"; and {len(parts)} more." if parts else "")
 
@@ -108,7 +130,7 @@ def shorter(line: str, most: int = LINE - 1) -> str:
 def spread(line: str, most: int = LINE - 1) -> list[str]:
     """A long line as several, each of whole parts of it."""
     out: list = []
-    for part in PARTS.split(line) if count(line) > most else [line]:
+    for part in _apart(line, PARTS) if count(line) > most else [line]:
         if out and count(f"{out[-1]}; {part}") <= most:
             out[-1] = f"{out[-1]}; {part}"
         else:

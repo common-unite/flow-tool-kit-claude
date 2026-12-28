@@ -35,6 +35,7 @@ import changeorg  # noqa: E402  a form no canvas has
 import changewords  # noqa: E402
 import componentnow  # noqa: E402  what a component asks, from the org itself
 import madesofar  # noqa: E402  what a stopped change has made already
+import orgdesign  # noqa: E402
 import onlyasked  # noqa: E402  the design before the ask, so nothing else is written (issue 779)
 import plainyes  # noqa: E402  their words, between quotes
 import reviewpage  # noqa: E402
@@ -105,9 +106,10 @@ def reply(plan: pathlib.Path, parts: list) -> None:
 def find(name: str, canvas: str | None, edits: str | None = None, published: str | None = None, use_canvas: bool = False, of: pathlib.Path | None = None, library: str | None = None, words: str | None = None, other: str | None = None) -> int:
     """The form of that name, and the change to it: from the canvas's files in the command's input to every read of the org. of: the plan the command was given, which a canvas in
     its input has to be of."""
-    wanted, came = changewords.given(edits, pathlib.Path("_canvas"), changefind.reader(form_design())) if edits else ([], [])
+    project = of.parents[2] if of and of.parents[1].name == "_forms" else None
+    wanted, came = changewords.given(edits, (project or pathlib.Path()) / "_canvas", changefind.reader(form_design())) if edits else ([], [])
     again = "\n".join(f"edit {json.dumps(x, ensure_ascii=False)}" for x in wanted) or changewords.SHAPE
-    plan, opens, said = changefind.find(name, canvas, form_design(), me(*(["--form", name] if name else [])), me, again, came, use_canvas)
+    plan, opens, said = changefind.find(name, canvas, form_design(), me(*(["--form", name] if name else [])), me, again, came, use_canvas, project)
     if not plan:
         print("\n".join(said))
         return 0
@@ -118,7 +120,7 @@ def find(name: str, canvas: str | None, edits: str | None = None, published: str
         changeanswers.keep(plan, {**changeanswers.state(plan), "opening": opens})
     if wanted:
         return start(plan, json.dumps(wanted), published, library=library, words=words, other=other)
-    print(as_it_is(plan))
+    print("\n".join([as_it_is(plan), *(orgdesign.design("builtchange").no_request([plan], opens) if opens else [])]))
     return 0
 
 
@@ -149,7 +151,7 @@ def start(plan: pathlib.Path, text: str | None, published: str | None = None, mo
             print(f"{error}\n\n{as_it_is(plan)}")
             return 0
         typed_as = json.loads(text)
-        if any("add" in x for x in typed_as):
+        if any(map(changewords.later, typed_as)):
             done = subprocess.run([sys.executable, str(form_design() / "new_question.py"), str(plan), "--add", "-"], input=text, capture_output=True, text=True)
             if done.returncode:
                 print(f"Nothing is changed yet: this part could not be placed. {told(done)}\nPut it right in the same command, with every other edit of it.")
@@ -220,14 +222,30 @@ def not_too(plan: pathlib.Path) -> int:
     needs = changecanvas._json(plan.parent / REQUESTS).get("needs") or {}
     if not needs.get("asks"):
         sys.exit("changeform: nothing was asked to be built with this change, so --not-too has nothing to go by. The change itself: --edits")
-    left = onlyasked.without_those(plan, needs["asks"])
+    return left_out(plan, needs["asks"], LEFT_OUT)
+
+
+def without(plan: pathlib.Path, name: str) -> int:
+    """A part of the change they do not want, by its name: a rule the plugin puts right by itself stays as it is on the form, and what was asked comes out of the design. The rest is asked again."""
+    asked = changecanvas._json(plan.parent / REQUESTS)
+    if onlyasked.leave(plan, name, asked):
+        changeanswers.keep(plan, {**changeanswers.state(plan), "opening": [f"I leave how {plainyes.quoted(name)} shows as it is now."]})
+        return dry_run(plan)
+    if asks := onlyasked.about(plan, name):
+        return left_out(plan, asks, f"I left out what you asked for {plainyes.quoted(name)}.")
+    print(f"Nothing of this change is called \"{name}\". It has: {'; '.join(onlyasked.on_the_list({'plan': str(plan), **asked}))}. Give one of these names.")
+    return 0
+
+
+def left_out(plan: pathlib.Path, asks: list, said: str) -> int:
+    left = onlyasked.without_those(plan, asks)
     (plan.parent / REQUESTS).unlink()
     if left:
-        changeanswers.keep(plan, {**changeanswers.state(plan), "opening": [LEFT_OUT]})
+        changeanswers.keep(plan, {**changeanswers.state(plan), "opening": [said]})
         return start(plan, json.dumps(left, ensure_ascii=False))
     then = what_else(plan)
     changeanswers.over(plan)
-    reply(plan, [LEFT_OUT, then, *(["Tell me the rest of what you wanted changed once more, and I make it without that part."] if left is None else ["Nothing else was asked, so nothing changes."])])
+    reply(plan, [said, then, *(["Tell me the rest of what you wanted changed once more, and I make it without that part."] if left is None else ["Nothing else was asked, so nothing changes."])])
     return 0
 
 
@@ -355,8 +373,10 @@ def dry_run(plan: pathlib.Path, files: dict | None = None) -> int:
             changeanswers.stopped(plan, no_answers(plan, re.findall(r"\(the read (r[0-9a-f]{8})\)", done.stdout + done.stderr)))
             print(f"{told(done)}\nWhat was read is kept. Put right in the design: the same command with that edit. Put right in the org, by them: {me(plan, '--again')}")
         return done.returncode
-    question = report["question"]["id"]
-    print(json.dumps({k: report[k] for k in ("warnings",) if report.get(k)}, indent=1, ensure_ascii=False) + "\nThe notes above are for you: say one only where it is about this change. What the list below changes and nobody asked for comes out of the design first (--edits again).\n"
+    question, mended = report["question"]["id"], [title for _, title in report.get(onlyasked.MENDED) or []]
+    print(json.dumps({k: report[k] for k in ("warnings",) if report.get(k)}, indent=1, ensure_ascii=False) + "\nThe notes above are for you: say one only where it is about this change.\n"
+          + (f"The plugin put this on the list itself, and it stays: {'; '.join(mended)}. A rule of it does not work on the live form, so it shows to the wrong people; the question says so, and they decide.\n" if mended else "")
+          + f"A part they do not want is left out by one command, which asks again without it: {me(plan, '--without')} \"<its name on the list>\". Never by sending one request alone, or one of your own.\n"
           f"Their next message is the answer to it, whole and as they typed it:\npython3 {shlex.join([str(HERE / 'chatbuild.py'), 'yes', str(out), '--question', question])} --words \"<their whole message>\"\n"
           f"then python3 {shlex.join([str(HERE / 'chatbuild.py'), 'next', str(out)])}, and each request as it says (references/chat-build.md, On the yes).")
     changeanswers.keep(plan, {k: v for k, v in now.items() if k != "opening"})
@@ -511,7 +531,7 @@ def finish(plan: pathlib.Path, file: str, link: str | None = None, pictures: str
     return done(plan, words, held(plan)["canvas_url"], state=state)
 
 
-NO_CANVAS = "The canvas of this form is not updated, because I do not know which one it is: give me its link and I bring it up to date."
+NO_CANVAS = "The canvas still shows the form as it was. Give me its link, and I bring it up to date."
 
 
 def done(plan: pathlib.Path, words: dict, canvas: str | None, canvas_said: str | None = None, *, state: dict) -> int:
@@ -541,9 +561,10 @@ def main(argv=None) -> int:
     parser.add_argument("--edits", metavar="FILE", help="the change, as JSON edits; - reads them from the command's input")
     parser.add_argument("--their-words", metavar="TEXT", help="with --edits: what the person wrote, when the change records their answer to something the design suggested")
     parser.add_argument("--other", metavar="TEXT", help="with --edits: what else they asked for in the same message that is no change to this form, an email say, in their words: the reply says it comes after this")
-    parser.add_argument("--again", action="store_true", help="the form changed in the org after the question, and they said yes to another look: the same change, on the form as it is now")
+    parser.add_argument("--again", action="store_true", help="the form changed in the org after the question, and they said yes to another look: the same change, on the form as it is now. With no change asked: all that only the canvas has")
     parser.add_argument("--build-too", action="store_true", help="they said yes to building what the change needs and the live form lacks")
     parser.add_argument("--not-too", action="store_true", help="they said no to that: what needs it is taken out of the change, and the rest of what they asked goes on")
+    parser.add_argument("--without", metavar="NAME", help="they do not want a part of the change the question lists: that part is left out, by its name, and the rest is asked again")
     parser.add_argument("--give-to", metavar="NAME", help="in place of a yes they named who is given the new permission set, or said nobody: the same change, and its question again")
     parser.add_argument("--reuse", metavar="NAMES", help="in place of a yes they named a component the question offers: the same change with it, and its question again")
     parser.add_argument("--clear-default", action="store_true", help="they said yes to the offer to clear Flow Tool Kit's default component: a change of its own, or beside --edits")
@@ -566,7 +587,7 @@ def main(argv=None) -> int:
         except changeanswers.ToFix as error:
             print(error)
             return 0
-    if not args.plan or not (args.edits or args.again or args.build_too or args.not_too or args.give_to or args.reuse or args.clear_default or args.answers or args.after):
+    if not args.plan or not (args.edits or args.again or args.build_too or args.not_too or args.without or args.give_to or args.reuse or args.clear_default or args.answers or args.after):
         parser.error("the form's name first: --form \"<its name>\". It prints every command after it")
     if args.link and args.link != "none" and not re.fullmatch(r"https://claude\.ai/(?:[\w-]+/)+[\w-]{12,}(?:[?#]\S*)?", args.link):
         parser.error("--link takes the canvas's own link: https://claude.ai/artifact/...")
@@ -600,6 +621,8 @@ def main(argv=None) -> int:
         (plan.parent / REQUESTS).unlink()  # answered
     if args.not_too:
         return not_too(plan)
+    if args.without:
+        return without(plan, args.without)
     options = [*(["--clear-default"] if args.clear_default else []), *(["--give-to", args.give_to] if args.give_to else []), *(["--reuse", args.reuse] if args.reuse else [])]
     return start(plan, text, args.published, tuple(options), args.library_published, args.again, args.their_words, args.other)
 

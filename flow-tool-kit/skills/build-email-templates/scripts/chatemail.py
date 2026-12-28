@@ -69,6 +69,7 @@ sys.path[:0] = [_SHARED_LIB, HERE]  # its own folder too: python3 -I does not lo
 import chatchange as cc  # noqa: E402
 import heldanswers  # noqa: E402  (beside this file) what was read of the org, and how old it is
 from heldanswers import KEEPS_FOR, QUERIES, answered, digest_of, first_in, fresh_goes_on, in_row, kept_files, mark_of, org_in  # noqa: E402,F401
+import confirmation  # noqa: E402  (beside this file) what stands between a form and its confirmation
 import brandimages  # noqa: E402  how a picture gets into an org, by hand
 import emailbody  # noqa: E402  its plain-text version
 import emailedit  # noqa: E402  (beside this file) a change to an email the org has, in the email as it is
@@ -99,7 +100,6 @@ ROUTE = "Email templates"
 NOT_YET = "putting an email template in your org, or setting one on the form. Its files are ready for Claude Code, or for someone in Setup"
 FORM_TEMPLATE = N + "Form_Template__c"
 KIND = {"UiType": "SFX", "TemplateType": "custom", "TemplateStyle": "none", "RelatedEntityType": eb.SUBMISSION}  # what a deploy makes, and what the form looks for
-CONVERSION = N + "Conversion_Type__c"
 UNCHECKED = ("Not checked from chat: the Default Workflow User every one of these emails is sent from, and Deliverability. Check them in Setup "
              "(Process Automation Settings, and Deliverability), or in Claude Code.")
 UNSHOWN = "Not shown from chat: the answers filled into the email, since no test email is sent from here (chat cannot read the sender)."
@@ -252,17 +252,12 @@ def spelled_here(fields: list[dict], org) -> list[str]:
     return [f"{org.namespace}__{f['name']}" if org.namespace else f["name"] for f in fields]
 
 
-NOTHING_CONVERTS = (None, "", "Bypass")  # the conversion stops before its email step (package-behaviour.md, Confirmation in detail)
-
-
-def still_needed(form: dict, row: dict) -> list[str]:
+def still_needed(form: dict, row: dict, between=None) -> list[str]:
     """What else has to be true before a person gets the email: a submission that becomes a Contact or Lead, and the access of whoever
     fills the form in and whoever the email is sent as (package-behaviour.md, Who needs what)."""
     confirms, out = (form.get("settings") or {}).get("Email_Template_Name_Confirmation__c"), []
-    if confirms and row.get(CONVERSION) in NOTHING_CONVERTS:
-        out.append(f"This form's Conversion Type is {row.get(CONVERSION) or 'empty'}, so by that setting no confirmation goes out yet, whatever is turned on: it goes to the "
-                   "Contact or Lead a submission becomes, and the form's own conversion makes neither. I have not checked what happens to submissions here: a flow of your org may do more with them. "
-                   "If none does, that takes a mapping flow (ask me for it).")
+    if confirms:
+        out += (between or confirmation.of(row, anonymous=bool(form.get("anonymous")))).whole(row.get(confirmation.CONVERSION))
     if form.get("guests"):  # never of a form nobody said that of (issue 826: a form for signed-in families was told it)
         opens = f"the permission set {form['permission_set']}" if form.get("permission_set") else "a permission set of yours"
         out.append(f"People who are not signed in fill in this form: the site's guest user needs Form (Flow User), and Read and Edit on the form's own fields ({opens}), both given in Setup. Without them the answers this email shows "
@@ -364,22 +359,27 @@ def naming(form: dict, row: dict, wanted: dict, cb) -> tuple[dict, list[str]]:
     return changes, lines
 
 
-def on_the_form(short, form: dict, row: dict, wanted: dict, changes: dict, moving: set, cb) -> None:
-    """What the form does with the emails, and whether anybody gets them, in few words. moving: the names of the emails that are new, or say something else after this."""
+def on_the_form(short, form: dict, row: dict, wanted: dict, changes: dict, moving: set, cb, between=None) -> None:
+    """What the form does with the emails, and whether anybody gets them, in few words. between: confirmation.of this form. moving: the names of the emails that are new, or say something else after this."""
     old = [str(row[k]).replace("_", " ") for k in changes if row.get(k)]
     if changes:
         short.uses(row["Name"], len(changes), old)
     use = {k: CALLED[k.removeprefix(N)] for k in wanted if k in changes or wanted[k] in moving}
     switch = {k: N + NAMES[k.removeprefix(N)] for k in use if NAMES[k.removeprefix(N)]}
-    stuck = [k for k in use if use[k] == "confirmation" and row.get(CONVERSION) in NOTHING_CONVERTS]
+    between = between or confirmation.of(row, anonymous=bool(form.get("anonymous")))
+    confirms = [k for k in use if use[k] == "confirmation"]
+    stuck = confirms if between.stuck else []
     if stuck:
-        short.dark(emailshort.NO_CONTACT)
-        short.later(emailshort.MAKE_CONTACTS)
+        short.dark(between.question())
+        short.later(between.next_step())
+    elif confirms and between.anonymous:
+        short.add(1, confirmation.UNSIGNED)
     if any(k not in stuck and (k not in switch or row.get(switch[k]) is True) for k in use):
         short.goes_out()
-    if off := onequestion.listed(ON_FORM[use[k]] for k in switch if row.get(switch[k]) is not True):
-        if not stuck:
-            short.dark(emailshort.SWITCHED_OFF.format(off))
+    off = [k for k in switch if row.get(switch[k]) is not True]
+    if said := onequestion.listed(ON_FORM[use[k]] for k in off if k not in stuck):
+        short.dark(emailshort.SWITCHED_OFF.format(said))
+    if off := onequestion.listed(ON_FORM[use[k]] for k in off if k not in stuck or between.converts):  # else the one next step says it
         short.later(emailshort.TURN_ON.format(off))
     if form.get("guests") and use:
         short.later("People who are not signed in need access to the form's questions. Ask me how to open them.")
@@ -419,7 +419,7 @@ def settings(args, summary: dict, read, org, cb) -> dict:
         return {"nothing_to_do": "this build names no email template on the Form Template. " + start}
     sends = [N + NAMES[k.removeprefix(N)] for k in wanted if NAMES[k.removeprefix(N)]]
     where = f"Id = {cc.quoted([form['id']])}" if form.get("id") else f"Name = {cc.quoted([form['form_template']])}"
-    rows = org.rest(f"SELECT Id, Name, {', '.join(sorted([*wanted, *sends, CONVERSION]))} FROM {FORM_TEMPLATE} WHERE {where}")
+    rows = org.rest(f"SELECT Id, Name, {', '.join(sorted({*wanted, *sends, *confirmation.READ}))} FROM {FORM_TEMPLATE} WHERE {where}")
     if len(rows) != 1:
         raise ValueError(f"{len(rows) or 'no'} Form Template{'s are' if len(rows) != 1 else ' is'} named {form['form_template']}: build the form first, or "
                          "put its Id in the plan")
@@ -925,8 +925,8 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
     guesses, there = [guess], reader.ask(guess)
     refs_read(args, reader, likely)
     # with whatever else is read in this message, the definitions too, once the flows are known: never a message of their own (issue 732). For a confirmation alone they count only where
-    # the org has an email that might be changed: whether a flow sends it to somebody else
-    whole = "staff" in uses or any(map(may_change, there))
+    # the org has an email that might be changed, whether a flow sends it to somebody else, or where the form by itself brings it to nobody (issue 830)
+    whole = "staff" in uses or any(map(may_change, there)) or "confirmation" in uses and any(map(confirmation.asks_about_flows, rows))
     args.flow_rows = flows_read(reader, True, whole)
     if (args.choices or every_answer(args)) and not args.no_list_field:  # the set a new list field needs: whether its name is free
         import orgsets
@@ -1273,7 +1273,8 @@ def before_the_question(args, cb) -> tuple[dict | None, dict]:
              for plan in plans]
     staffed = [p for p in plans if isinstance((p.get("emails") or {}).get("staff"), dict)]
     if not args.emails:
-        args.flow_rows = flows_read(reader, True, bool(staffed))  # with the rest of them
+        alone = not staffed and any((p.get("emails") or {}).get("confirmation") for p in plans) and any(map(confirmation.asks_about_flows, own or []))
+        args.flow_rows = flows_read(reader, True, bool(staffed) or alone)  # with the rest of them
     flows = args.flow_rows if staffed else ([], [])
     here, found = gather(args, cb, reader, plans)
     if here is not None and flows is not None:
@@ -2160,7 +2161,7 @@ def forms_soql(forms: list[dict], more=()) -> str:
     """The Form Templates these emails are for: the fields that name an email, what turns each on, and whether a submission is converted."""
     ids, names = sorted({str(f["id"]) for f in forms if f.get("id")}), sorted({str(f["form_template"]) for f in forms if not f.get("id")})
     where = " OR ".join([*([f"Id IN ({cc.quoted(ids)})"] if ids else []), *([f"Name IN ({cc.quoted(names)})"] if names else [])])
-    fields = sorted({N + f for pair in NAMES.items() for f in pair if f} | {CONVERSION} | {f if f == "CreatedDate" else N + f for f in more})
+    fields = sorted({N + f for pair in NAMES.items() for f in pair if f} | set(confirmation.READ) | {f if f == "CreatedDate" else N + f for f in more})
     return f"SELECT Id, Name, {', '.join(fields)} FROM {FORM_TEMPLATE} WHERE {where}"
 
 
@@ -2377,7 +2378,7 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
             short.new(t["label"], told_short(t), subject(t))
             for now, said in gone:
                 lines += said
-                short.add(0, emailshort.goes(emailgate.goes(now, record), f"It takes the place of {now.get('Name')}."))
+                short.add(0, emailshort.goes(emailgate.goes(now, record), "" if any(u in FIELD_OF for u in t["uses"]) else f"It takes the place of {now.get('Name')}.", "Only the old one says"))
                 rests_on.append(now)
             gates[step] = (gone[0][0] if gone else None, record, {**claim, "told": lines})
             lines += said_so
@@ -2431,13 +2432,14 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
         changes, said = naming(form, row, wanted, cb)
         making = {c["body"]["DeveloperName"] for c in creates}
         better = {t["DeveloperName"] for t in rests_on for b in betters if b["path"].endswith(t["Id"])}
-        on_the_form(short, form, row, wanted, changes, making | better, cb)
+        between = confirmation.of(row, sf.makes_contacts((getattr(args, "flow_rows", None) or ([],))[0], row["Name"], row["Id"]), bool(form.get("anonymous")))
+        on_the_form(short, form, row, wanted, changes, making | better, cb, between)
         if on := [ON_FORM[CALLED[k.removeprefix(N)]] for k, v in wanted.items() if v in better and k not in changes and (not NAMES[k.removeprefix(N)] or row.get(N + NAMES[k.removeprefix(N)]) is True)]:
             said += [f"The form sends its {' and its '.join(on)} already: people get the changed one from then on."]
         if live := [k for k, v in wanted.items() if not NAMES[k.removeprefix(N)] and k not in changes and v in making]:
             said += [f"The form names {wanted[k]} for its {ON_FORM[CALLED[k.removeprefix(N)]]} already, and that email has no switch: people get it as soon as it is created." for k in live]
         start.append(to_start(form.get("settings") or {}, cb.SENDING, row))
-        needed += still_needed(form, row)
+        needed += still_needed(form, row, between)
         if changes:
             updates.append(name_it("form" + (f":{len(updates) + 1}" if updates else ""), row, changes, cb))
             form_lines += [f"On the form {told(args, row)}{'' if told(args, row).endswith(',') else ','} and nothing else on it:", *said]

@@ -154,6 +154,14 @@ def problem(rule: dict) -> str | None:
     return None
 
 
+FITS = "rules_fit"  # in the plan's `build`: every rule was written by a release that writes what the package reads
+
+
+def was_unread(rule: dict) -> bool:
+    """Whether releases up to 2.2.118 wrote this rule of a plan in a way the package does not read: "and" and "or" mixed, or "does not include"."""
+    return bool(rule.get("custom")) and str(rule.get("type") or "").upper() == "CUSTOM" and not works(rule["custom"]) or any(c.get("operator") == "EXCLUDES" for c in rule.get("conditions") or [])
+
+
 def too_many(rule: dict) -> str | None:
     """Why a mixed rule cannot be in a metadata component: the package numbers its conditions 1 and up as it reads them, whatever they were given (numbered)."""
     count = len(rule.get("conditions") or [])
@@ -437,6 +445,20 @@ def put_right(live: list, new: list) -> list:
     return [stored(r) if any(mends(r, n) for n in new) else r for r in live]
 
 
+WRONG = {"Conditional_Logic__c": "it shows to the wrong people", "Payment_Conditions__c": "the payment is asked of the wrong people"}
+RIGHTS = "now and this puts it right"
+
+
 def mended(key: str = "Conditional_Logic__c") -> str:
     """The line of a change's question on such a rule, short enough to be said whole (onequestion.shorter). key: the field it is in."""
-    return f"{STORED[key]} does not work now and this puts it right"
+    return f"{WRONG[key]} {RIGHTS}"
+
+
+def only_mended(line: str) -> bool:
+    """Whether a line of the question says such a rule and nothing else: what the person asked stands before it."""
+    return line.rstrip(".").endswith(RIGHTS) and "; " not in line
+
+
+def is_right(line: str) -> str:
+    """The same line once it is done."""
+    return line.replace(f"wrong people {RIGHTS}", "right people now")

@@ -107,6 +107,7 @@ import whatiswritten  # noqa: E402  what a yes writes: the id of every question
 import madesofar  # noqa: E402  what one yes has made, in all its files (issue 761)
 import renumbered  # noqa: E402  what the package does because of our own write is ours (issue 826)
 import unmoved  # noqa: E402  what a change writes is as it was when it was asked about (issue 761)
+import settingwords  # noqa: E402  what a person calls each setting (issue 830)
 import whatchanged  # noqa: E402  what is new in a question whose words are the same
 import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
 
@@ -737,18 +738,19 @@ def level_reads(obj: str, records: list, name: str, counts: bool = True, listed_
 
 
 def build_requests(template: dict, pages: list, known: dict, ids: dict | None = None, existing: dict | None = None,
-                   resume: bool = False, empty: dict | None = None) -> tuple[list, dict, list]:
+                   resume: bool = False, empty: dict | None = None, plan: dict | None = None) -> tuple[list, dict, list]:
     """(requests, the Ids already known, what the org has and the plan no longer does).
 
     pages: [(the page's record, [its sections' records])]. A new template's first page and every new page's first section are the
     ones Flow Tool Kit makes: they are filled by an update. Everything else is a create. `existing`, for a rebuild:
-    {"pages": [rows], "sections": [rows]}, matched by the page's ExternalId and by what the section holds (formchange). Nothing is ever deleted.
-    resume: a build another chat started, so the package's own first page may be there still, not filled.
+    {"pages": [rows], "sections": [rows]}, matched by what each page (samepage) and each section (formchange) holds. Nothing is ever deleted.
+    resume: a build another chat started, so the package's own first page may be there still, not filled. plan: the design they are of, with what its last build left.
     empty: {a record's Id: the texts to empty on it}, for the records the plan says a build wrote (becomes).
 
     Level by level (issue 361): the template, then every page, then every section. A level's records are saved together, its updates in one
     collection call and its creates in another (`together`), and the level is read back and compared in one query before the next one is written."""
     import formchange
+    import samepage
     ids, existing, requests, left = dict(ids or {}), existing or {}, [], []
     total, rebuild = len(pages), bool((ids or {}).get("template"))
     empty = empty or {}
@@ -757,13 +759,11 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
     requests.append(write("template", TEMPLATE, template, f"The form itself, {template.get('Name')}: {'updated' if rebuild else 'created'}.",
                           "template" if rebuild else None))
     requests.append((compare if rebuild else made_and_compared)(requests[0], f"The form itself, {template.get('Name')}"))
-    by_key = {r.get(N + "ExternalId__c"): r for r in existing.get("pages") or [] if r.get(N + "ExternalId__c")}
+    olds = samepage.matched(pages, existing, plan, resume) if rebuild else [None] * total
     used, page_writes, section_writes, new_pages = set(), [], [], []
     for n, (page, sections) in enumerate(pages, 1):
         step, label = f"page:{n}", page.get(N + "Page_Label__c") or f"page {n}"
-        old = by_key.get(page.get(N + "ExternalId__c")) if rebuild else None
-        if not old and resume and n == 1:
-            old = next((r for r in sorted(existing.get("pages") or [], key=lambda r: r["Id"]) if not r.get(N + "ExternalId__c")), None)
+        old = olds[n - 1]
         place = f"Page {n} of {total}, {label}"
         if old:
             ids[step] = old["Id"]
@@ -789,7 +789,7 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
     if rebuild:
         gone = [r for r in existing.get("pages") or [] if r["Id"] not in used]
         left += [{"what": "page", "title": r.get(N + "Page_Label__c"), "id": r["Id"]} for r in gone]
-        left += [{"what": "section", "page": r.get(N + "Page_Label__c"), "title": s.get(N + "Title__c"), "id": s["Id"]} for r in gone
+        left += [{"what": "section", "page": r.get(N + "Page_Label__c"), "title": s.get(N + "Title__c"), "id": s["Id"], "with_its_page": True} for r in gone
                  for s in existing.get("sections") or [] if s.get(N + "Form_Template_Page__c") == r["Id"]]
     for r in page_writes + section_writes:
         r["together"] = "pages" if r["object"] == PAGE else "sections"
@@ -900,7 +900,8 @@ def becomes_words(lines: dict) -> list[str]:
 
 
 def stays_line(left: list) -> list[str]:
-    return ["The design no longer has these, and they stay on the form: " + ", ".join(f"the {x['what']} {x.get('title') or 'untitled'}" for x in left) + "."] if left else []
+    import newquestion
+    return [said] if (said := newquestion.they_stay(left)) else []
 
 
 def reused_line(reused: list) -> str:
@@ -1392,7 +1393,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
         ask_now(state, asked)
         if how == "refused":
             last.beside(state, words)
-        raise NotTaken(f"{why}. {samechange.next_step(state)}")
+        raise NotTaken(f"{why}. {samechange.next_step(state, words)}")
 
     if question_id != asked["id"]:
         raise NotThis(f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.\nSay that line to them first, then ask this, word for word, in its own message, and end the turn:\n{asked['text']}")
@@ -1445,7 +1446,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     facts_again(state)
     if state.get("whole") and not state.get("from_library"):
         return {"yes": words, "next": next_after(state, file)}
-    return {"yes": words, "next": "chatbuild.py next gives the first request"}
+    return {"yes": words, "next": "chatbuild.py next gives the first request. Nothing is sent but what it gives: no request alone from the file"}
 
 
 def fill(value, ids: dict):
@@ -2940,8 +2941,7 @@ def level_settled(state: dict, request: dict) -> dict | None:
     moved = [s for s in steps if (state["compared"].get(s) or {}).get("differences") and all(d.get("key") == PLACE for d in state["compared"][s]["differences"])]
     if not counted and all(d.get("key") == PLACE for d in found) and kind not in state.get("placed", []):
         state.setdefault("placed", []).append(kind)
-        fixes = [{**write(f"{s}/place", obj, {PLACE: fill(find(state, s)["body"], state["ids"])[PLACE]}, f"{title(find(state, s))}: put back in its place.", s),
-                  "together": f"{kind}s/places", "fix": True} for s in moved]
+        fixes = [{**write(f"{s}/place", obj, {PLACE: place}, f"{what}: put back in its place.", s), "together": f"{kind}s/places", "fix": True} for s, place, what in renumbered.places(state, obj, moved)]
         level = [r for r in state["requests"] if r.get("object") == obj and r["kind"] != "read" and not r.get("fix")]
         again = level_reads(obj, level, f"level:{kind}:placed")
         at = max(state["requests"].index(r) for r in reads) + 1
@@ -3005,10 +3005,7 @@ def differences(state: dict, request: dict, row: dict) -> list[dict]:
 
 def named_plainly(key: str) -> str:
     """A field's or a setting's name in words, with no prefix and no underscore."""
-    bare = re.sub(r"__c$", "", key.removeprefix("*__").removeprefix(N))
-    return {"FormConfigJSON": "questions and settings", "Details": "text", "Conditional_Logic": "rule for when it shows",
-            "Enable_Delete_Action": "Remove button on each row", "Enable_New_Action": "button for one more row"}.get(
-        bare, re.sub(r"(?<=[a-z])(?=[A-Z])", " ", bare).replace("_", " ").strip().lower())
+    return settingwords.called(key)
 
 
 def opened_json(value):
@@ -3043,9 +3040,7 @@ def json_below(sent_value, got) -> str:
 
 
 # What a person calls a question's settings. One that is not here is "another setting"
-SETTING = {"required": "whether it has to be answered", "readOnly": "whether it can be changed", "customLabel": "its words", "customLabelLong": "its words", "Label": "its words",
-           "helpText": "its help text", "helpTextLong": "its help text", "picklistOptionOverrides": "its choices", "conditionalLogic": "when it shows", "displayType": "when it shows",
-           "widthLarge": "its width", "widthMedium": "its width", "widthSmall": "its width", "position": "its place", "fieldName": "the field it fills in"}
+SETTING = {**settingwords.ASKED, "conditionalLogic": "when it shows", "displayType": "when it shows"}
 bare_key = lambda key: re.sub(r"__[cr]$", "", str(key).removeprefix("*__").removeprefix(N))  # noqa: E731
 
 
@@ -3289,7 +3284,7 @@ def _closing(state: dict) -> dict:
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if state.get("updated") and found["passed"]:  # what changed, in a line each, and nothing of what did not (issue 723)
         only_settings = all(r.get("object") in (TEMPLATE, ownheader.OBJECT) for r in writes)
-        first = [f"{'Looked at' if state['updated'] == [ownheader.NOTHING] else 'Changed'} in {org}{__import__('whichorg').after(state)}, and read back as it was {as_designed(later).split(',')[0]}:\n" + "\n".join(state["updated"]), ownheader.line(state), plainyes.not_acted_on(state.get("beside")), pictures_not_set(later), state.get("placeholders"),
+        first = [f"{'Looked at' if state['updated'] == [ownheader.NOTHING] else 'Changed'} in {org}{__import__('whichorg').after(state)}, and read back as it was {as_designed(later).split(',')[0]}:\n" + "\n".join(map(__import__("rulelogic").is_right, state["updated"])), ownheader.line(state), plainyes.not_acted_on(state.get("beside")), pictures_not_set(later), state.get("placeholders"),
                  ]
         return {"compared": found, **({} if only_settings else {"say_last": state.get("before_you_share_it")}), "say_first": "\n\n".join(x for x in first if x), "follow_ups": later, "open_it": open_line(state.get("form"), org),
                 **({"reused": reused_line(state["reused"])} if state.get("reused") else {}), "canvas": canvas_after(state, writes),
@@ -3313,7 +3308,7 @@ def _closing(state: dict) -> dict:
     return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later, **({"say_last": state.get("before_you_share_it")} if found["passed"] else {}),
             **({"open_it": open_line((made.get("body") or {}).get("Name"), org)} if made and state["ids"].get("template") else {}),
             **({"reused": reused_line(state["reused"])} if state.get("reused") else {}),
-            **({"canvas": redraw_line(state)} if state.get("reused") and found["passed"] else {}),
+            **({"canvas": canvas_after(state, writes)} if found["passed"] and __import__("changecanvas").behind(state.get("plan")) else {"canvas": redraw_line(state)} if state.get("reused") and found["passed"] else {}),
             **({"values_below": [f"{d['where']}: " + (d.get("below") or f"designed {shown(d['sent'], 400)}, in the org {shown(d['in_the_org'], 400)}") for d in found["differences"]]}
                if found["differences"] and not (found["not_sent"] or found["not_read_back"]) else {}), "next": then}
 

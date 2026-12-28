@@ -21,6 +21,7 @@ import copy
 import functools
 import json
 import pathlib
+import re
 
 import asbuilt
 import changecanvas
@@ -29,6 +30,8 @@ import componentnow
 import formchange
 import onequestion
 import rulelogic
+import settingwords
+from changewords import later
 
 N = cb.N
 FILE = "change-asked.json"  # beside plan.json
@@ -47,6 +50,8 @@ class Unsure(Exception):
 NEW, OFF, PLACE, HOLDS = "+", "-", "@", "+in"  # what an ask does to a part beside a setting of it: it comes, it goes, it stands elsewhere, something is put in it
 WHOLE = {NEW, OFF, PLACE, HOLDS}
 HOLDERS = ("sections", "fields")  # what is in them is asks of its own
+MENDED = "put_right"  # in the requests file: [record, title] of each rule the plugin puts right beside what was asked
+WAY_OUT = "Never send a request of this file by itself, or one of your own: the canvas, the library and the reply would not follow. A part that is not wanted is left out before the yes: changeform.py <plan> --without \"<its name>\""
 SO = "is_so"  # in the requests file: the asks the live form is as already
 
 SWITCHES = {"as_drawn", "Enable_New_Action__c", "Enable_Delete_Action__c", "Enable_Edit_Action__c"}  # on where the design says nothing (fieldmap.OWN_BOX, repeating.row_defaults)
@@ -117,12 +122,12 @@ def _between(before: dict, after: dict) -> list:
     return out + [["section", key, "its component"] for key, c in kinds[1].items() if key in kinds[0] and c != kinds[0][key] and ("section", key) in b]
 
 
-def recorded(before: dict, edits: list, typed: list | None = None) -> list:
+def recorded(plan_path, before: dict, edits: list, typed: list | None = None) -> list:
     """[[an edit as it was asked, its asks]], in their order. typed: the edits before each new question in them was worked out (new_question.py), which comes after the others."""
-    apply = __import__("orgdesign").design("edits").apply
-    news, out, plan = [x for x in typed or [] if "add" in x], [], before
-    for edit in edits[:len(edits) if not news else sum("add" not in x for x in typed)]:
-        after, at = apply(plan, [edit])[0], {a: known for known, _, addresses in _parts(plan) for a in addresses}
+    apply, native = __import__("orgdesign").design("edits").apply, __import__("orgdesign").design("changes").native  # a move and a rule are said in a word, as the draw takes them
+    news, out, plan = [x for x in typed or [] if later(x)], [], before
+    for edit in edits[:len(edits) if not news else sum(not later(x) for x in typed)]:
+        after, at = apply(plan, native(plan, [edit], pathlib.Path(plan_path).resolve().parent))[0], {a: known for known, _, addresses in _parts(plan) for a in addresses}
         holder, _, key = str(edit.get("at") or "").rpartition(".")
         asks = [[*at[holder], key]] if "set" in edit and holder in at and key not in HOLDERS else []  # a setting that is so in the design already may be otherwise in the org
         out.append([edit, [*asks, *(x for x in _between(plan, after) if x not in asks)]])
@@ -132,8 +137,13 @@ def recorded(before: dict, edits: list, typed: list | None = None) -> list:
         parts, at = {k: p for k, p, _ in _parts(after)}, {a: known for known, _, addresses in _parts(plan) for a in addresses}
         rest = _between(plan, after)
         for edit in news:
-            mine = [x for x in rest if x[0] == "question" and x[2] == NEW and parts[tuple(x[:2])].get("label") == edit["add"].get("label")]
-            out.append([edit, [[*at[edit["section"]], HOLDS], *mine]])
+            if "add" in edit:
+                mine = [x for x in rest if x[0] == "question" and x[2] == NEW and parts[tuple(x[:2])].get("label") == edit["add"].get("label")]
+                out.append([edit, [[*at[edit["section"]], HOLDS], *mine]])
+                continue
+            page = next((p for p in after["pages"] if edit.get("new_page") and p.get("Page_Label__c") == str(edit["new_page"]).strip()), {})
+            its = [id(x) for x in (page, *(y for s in page.get("sections") or [] for y in (s, *(s.get("fields") or []))))]
+            out.append([edit, [x for x in rest if (x[2] == NEW and id(parts[tuple(x[:2])]) in its if page else x[2] == PLACE and x[0] == "page")]])
         out[-1][1] += [x for x in rest if not any(x in asks for _, asks in out)]
     return out
 
@@ -143,9 +153,9 @@ def begin(plan_path, before: dict, edits: list, typed: list | None = None) -> No
     applied is no ask: the draw says so, and changes nothing."""
     kept = changecanvas._json(_file(plan_path))
     if not kept.get("asks") or _form(kept.get("plan") or {}) != _form(before):
-        kept = {**{k: kept[k] for k in ("declined",) if k in kept}, "plan": before, "asks": []}
+        kept = {**{k: kept[k] for k in ("declined", "leave") if k in kept}, "plan": before, "asks": []}
     try:
-        new = recorded(before, edits, typed)
+        new = recorded(plan_path, before, edits, typed)
     except ValueError:
         return
     kept["edits"] = [*(kept.get("edits") or []), *new]
@@ -169,7 +179,7 @@ def dropped(plan_path, requests: dict, at_the_no: bool = False) -> bool:
         return True
     if not requests.get("declined") or kept.get("declined") == asked or not kept.get("asks") or not kept.get("plan"):
         return False
-    _set_back(plan_path, kept["plan"], {"declined": asked, **({"not_said": True} if at_the_no else {})})
+    _set_back(plan_path, kept["plan"], {**_left(kept), "declined": asked, **({"not_said": True} if at_the_no else {})})
     return True
 
 
@@ -181,21 +191,21 @@ def without_those(plan_path, asks: list) -> list | None:
     for edit, its in kept.get("edits") or []:
         came = {x[:2] for x in out if x[2] == NEW}
         (out.extend(map(tuple, its)) if any(tuple(x) in out or tuple(x[:2]) in came for x in its) else left.append([edit, its]))
-    plain = [e for e, _ in left if "add" not in e]
+    plain = [e for e, _ in left if not later(e)]
     try:
-        same = [its for _, its in recorded(kept["plan"], plain)] == [its for e, its in left if "add" not in e]
+        same = [its for _, its in recorded(plan_path, kept["plan"], plain)] == [its for e, its in left if not later(e)]
         at = {a: known for known, _, addresses in _parts(kept["plan"]) for a in addresses}
         same = same and all([*at.get(e["section"], ()), HOLDS] in its for e, its in left if "add" in e)
     except (ValueError, KeyError):
         same = False
-    _set_back(plan_path, kept["plan"], {k: kept[k] for k in ("also", "declined") if k in kept})
+    _set_back(plan_path, kept["plan"], {k: kept[k] for k in ("also", "declined", "leave") if k in kept})
     return [e for e, _ in left] if same else None
 
 
 def touches(plan_path, plan: dict, edits: list, asks: list) -> bool:
     """Whether these edits are about the very parts those asks are on: then they put them right, and nothing is taken out for them."""
     try:
-        return any(x[:2] in [a[:2] for a in asks] for _, its in recorded(plan, [e for e in edits if "add" not in e]) for x in its)
+        return any(x[:2] in [a[:2] for a in asks] for _, its in recorded(plan_path, plan, [e for e in edits if not later(e)]) for x in its)
     except ValueError:
         return True
 
@@ -216,7 +226,7 @@ def written(plan_path) -> None:
     if now:
         (path.parent / OFFERED).unlink(missing_ok=True)
     if plan_path and path.is_file() and (path.parent / FILE).is_file():
-        _keep(path, {"plan": changecanvas._json(path), "asks": []})
+        _keep(path, {**_left(changecanvas._json(path.parent / FILE)), "plan": changecanvas._json(path), "asks": []})
 
 
 def build_too(plan_path, parts: list) -> None:
@@ -225,8 +235,88 @@ def build_too(plan_path, parts: list) -> None:
         _keep(plan_path, {**kept, "also": [*(kept.get("also") or []), *(p for p in parts if p not in (kept.get("also") or []))]})
 
 
+def _names(name: str) -> set:
+    """What a part may be called by a name as the question's list has it: all of it, what it has in quotes, or the last of the places it says."""
+    said = re.sub(r"\bpage (\d+) of \d+", r"page \1", re.sub(r" \(section [^)]*\)", "", " ".join(name.split()).casefold())).strip(" :.")
+    return {said, *re.findall(r'"([^"]+)"', said), said.rsplit(", ", 1)[-1]} - {""}
+
+
+def repairs(state: dict) -> list:
+    """(its record, where it is by its last name, the questions it is on) of each rule the plugin puts right beside what was asked."""
+    out = []
+    for record, title in state.get(MENDED) or []:
+        place = re.sub(r" \(section [^)]*\)", "", title)
+        on = [q for x in state.get("updated") or [] if x.startswith(f"- {place}: ") for bit in x.split("; ") if rulelogic.RIGHTS in bit for q in re.findall(r'"([^"]+)"', bit)]
+        out.append((record, place.rsplit(", ", 1)[-1], on))
+    return out
+
+
+def on_the_list(state: dict) -> list[str]:
+    """What each part of a change is called, for the command that leaves one out: what the plugin put right, then what was asked."""
+    plan_path, names = state["plan"], [x for _, place, on in repairs(state) for x in (*on, place)]
+    kept, now = changecanvas._json(_file(plan_path)), changecanvas._json(pathlib.Path(plan_path))
+    parts = {known: part for plan in (kept.get("plan") or {}, now) for known, part, _ in _parts(plan)}
+    for *who, key in (x for _, its in kept.get("edits") or [] for x in its if x[2] not in (PLACE, HOLDS)):
+        part = parts.get(tuple(who)) or {}
+        names.append(settingwords.called(key) if who[0] == "form" else str(part.get("label") or part.get("Header_Title__c") or part.get("Title__c") or part.get("Page_Label__c") or ""))
+    names += [str(e.get("page")) for e, _ in kept.get("edits") or [] if e.get("page")]
+    return [x for x in dict.fromkeys(names) if x]
+
+
+def meant(state: dict, words: str) -> str | None:
+    """None for a build that is no change asked with changeform.py. The part of the change an answer names ("yes, but leave the garden address rule alone"), or the ones there are to pick from. It writes a command, and decides nothing."""
+    of = lambda x: set(re.findall(r"\w+", x.casefold()))  # noqa: E731
+    if not state.get("plan") or not changecanvas._json(_file(state["plan"])).get("edits"):
+        return None
+    names = on_the_list(state)
+    said = [x for x in names if of(x) and of(x) <= of(words)]
+    said = [x for x in said if not any(of(x) < of(y) for y in said)]
+    return f'"{said[0]}"' if len(said) == 1 else f'"<its name: {", ".join(names[:8])}>"'
+
+
+def leave(plan_path, name: str, state: dict) -> bool:
+    """A rule the plugin puts right with this change, named by the person as one to leave as it is on the form."""
+    kept = changecanvas._json(_file(plan_path))
+    said = _names(name) | {_bare_name(name)}
+    records = [record for record, place, on in repairs(state) if said & {x.casefold() for x in (place, *on)} and record not in (kept.get("leave") or [])]
+    if records:
+        _keep(plan_path, {**kept, "leave": [*(kept.get("leave") or []), *records]})
+    return bool(records)
+
+
+def _bare_name(name: str) -> str:
+    """"the rule of Garden address" and "the Garden address rule" are both said of Garden address."""
+    return re.sub(r"^(?:the )?(?:rule (?:of|on|for) )?(?:the )?|(?: rule)$", "", " ".join(name.split()).casefold())
+
+
+def _left(kept: dict) -> dict:
+    """What they said to leave as it is stays so for as long as this chat goes on, whatever becomes of the change it was said in."""
+    return {"leave": kept["leave"]} if kept.get("leave") else {}
+
+
+def about(plan_path, name: str) -> list:
+    """What was asked in this change of the parts of that name: the page, section or question it says."""
+    kept, said = changecanvas._json(_file(plan_path)), _names(name)
+    form = lambda plan: plan.get("template") or {}  # noqa: E731
+    was, now = form(kept.get("plan") or {}), form(changecanvas._json(pathlib.Path(plan_path)))
+    settings = [x for _, its in kept.get("edits") or [] for x in its if x[0] == "form" and _is_called(said, x[2], was.get(x[2]), now.get(x[2]))]
+    called = {known for plan in (kept.get("plan") or {}, changecanvas._json(pathlib.Path(plan_path))) for known, part, _ in _parts(plan)
+              if said & {str(part.get(k) or "").strip().casefold() for k in ("label", "Header_Title__c", "Title__c", "Page_Label__c")}}
+    return settings or [x for _, its in kept.get("edits") or [] for x in its if tuple(x[:2]) in called]
+
+
+def _is_called(said: set, key: str, *values) -> bool:
+    """Whether a setting of the form is meant: by what the question calls it, by its own name or a part of that ("the submit button"), or by its words before or after."""
+    words = lambda x: set(re.findall(r"\w+", x.casefold())) - {"the", "its", "a", "of", "form"}  # noqa: E731
+    names = [words(settingwords.called(key)), words(settingwords.spaced(settingwords.bare(key)))]
+    return any(x in [str(v or "").strip().casefold() for v in values] or (of := words(x)) and any(of <= those for those in names) for x in said)
+
+
 def over(plan_path) -> None:
-    (pathlib.Path(plan_path).resolve().parent / FILE).unlink(missing_ok=True)
+    if left := _left(changecanvas._json(_file(plan_path))):
+        _keep(plan_path, left)
+    else:
+        _file(plan_path).unlink(missing_ok=True)
 
 
 def design_before(plan: dict, folder) -> dict | None:
@@ -473,7 +563,7 @@ def baseline(build, before: dict, run, settings: dict, facts: dict) -> tuple | N
     finally:
         run.names.unknown[:] = unknown
     by_page = [(page, [record for key, record in sections if key == page[N + "ExternalId__c"]]) for page in pages]
-    requests, ids, _ = cb.build_requests({k: v for k, v in template.items() if not k.startswith(N) or k in known[cb.TEMPLATE]}, by_page, known, {"template": template_id}, facts["existing"])
+    requests, ids, _ = cb.build_requests({k: v for k, v in template.items() if not k.startswith(N) or k in known[cb.TEMPLATE]}, by_page, known, {"template": template_id}, facts["existing"], plan=before)
     filled = {r["step"]: cb.fill(r["body"], ids) for r in requests if r["kind"] == "update" and not r.get("fix") and r["step"] in ids}
     return {str(ids[step])[:15]: body for step, body in filled.items()}, filled, [r for r in requests if r["kind"] != "read" and not r.get("fix")], ids
 
@@ -668,11 +758,11 @@ def _rules_right(live, design):
     return json.dumps({**outer, "formJsonConfig": json.dumps(form, ensure_ascii=False, separators=(",", ":")) if isinstance(outer["formJsonConfig"], str) else form}, ensure_ascii=False)
 
 
-def put_right(sent: list, whole: list, ids: dict, rows: list) -> list:
+def put_right(sent: list, whole: list, ids: dict, rows: list, leave: list) -> list:
     """A rule the org has as designed, in logic the package does not read (a build up to 2.2.118 wrote it so), goes with the change: the question names it (issue 830)."""
     held, by_step, out = cb.held_rows(rows), {r["step"]: r for r in whole}, []
     for r in sent:
-        if r["kind"] == "update" and not r.get("fix") and r["step"] in ids:
+        if r["kind"] == "update" and not r.get("fix") and r["step"] in ids and str(ids[r["step"]])[:15] not in leave:
             row, full = cb.row_of(held, ids[r["step"]]), by_step[r["step"]]["body"]
             r = {**r, "body": {**r["body"], **{k: v for k, v in full.items() if k.removeprefix(N) in rulelogic.STORED and rulelogic.mends(row.get(k), v, k)}}}
             if formchange.FORM in full and (form := _rules_right(r["body"].get(formchange.FORM, row.get(formchange.FORM)), full[formchange.FORM])):
@@ -689,12 +779,16 @@ def requests(build, run, settings: dict, facts: dict, whole: list, ids: dict, ro
     was, by_step, its, its_ids = of
     if HELD is None and (parts := _unbuilt(run.asked, its, its_ids, rows, by_step, run, facts["check"]["namespace"])):
         raise Unbuilt(parts, _needs(plan, folder, parts))
-    sent = put_right(narrow(whole, ids, rows, was), whole, ids, rows)
+    asked = narrow(whole, ids, rows, was)
+    leave = changecanvas._json(pathlib.Path(folder) / FILE).get("leave") or []
+    sent = put_right(asked, whole, ids, rows, leave)
+    facts[MENDED] = [[str(ids[r["step"]])[:15], cb.title(r)] for r, before in zip(sent, asked) if r.get("body") != before.get("body")]
     empties = {f"{cb.title(r)}: its {cb.named_plainly(k)}" for r in sent if r["kind"] == "update" for k, v in r["body"].items() if cb.blank(v)}
     for kind in ("emptied", "unsaid_emptied", "unnamed"):
         texts[kind] = [x for x in texts[kind] if x in empties]
     facts[SO] = _so_already(build, run, settings, facts, plan, whole, ids, rows, folder)
-    left, records = apart(whole, ids, rows, sent)
+    left, records = apart(whole, ids, rows, put_right(sent, whole, ids, rows, []) if leave else sent)  # a rule they said to leave is no news to them
+    records += [x for x in leave if x not in records]
     if HELD:
         design = changecanvas._json(pathlib.Path(folder) / "plan.json")
         left += [f"- {where}: {what}{',' if ', w' in what else ''} is in its design and not on your live form, and I do not build it with this change." for where, what in (_titled(design, tuple(x)) for x in HELD if any(known == tuple(x) for known, *_ in _parts(design)))]
@@ -714,7 +808,7 @@ def as_it_will_be(by_page: list, requests: list, ids: dict, rows: list) -> list:
 def leaves(facts: dict, same: list) -> dict:
     """What the next change goes by: when each record was changed last that was read and is as the design has it, and the ones that are not, which it reads."""
     held = cb.held_rows([x for kind in (facts.get("existing") or {}).values() for x in kind])
-    return {"as_read": {str(x["id"])[:15]: stamp for x in same if (stamp := cb.row_of(held, x["id"]).get("SystemModstamp"))}, "differs": facts.get("differs") or [], SO: facts.get(SO) or []}
+    return {"as_read": {str(x["id"])[:15]: stamp for x in same if (stamp := cb.row_of(held, x["id"]).get("SystemModstamp"))}, "differs": facts.get("differs") or [], SO: facts.get(SO) or [], MENDED: facts.get(MENDED) or [], "to_leave_a_part_out": WAY_OUT}
 
 
 def apart(whole: list, ids: dict, rows: list, narrowed: list) -> tuple[list[str], list[str]]:

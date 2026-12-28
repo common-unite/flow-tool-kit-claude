@@ -72,6 +72,21 @@ def put_right(value, was: str, now: str):
     return value.replace(was, now) if isinstance(value, str) else value
 
 
+NAMED = re.compile(r'(the \w+) ("[^"]*")( in .*)')
+
+
+def _renamed(names: list, was: dict, now: dict) -> list:
+    """The same, with a thing that has another name now said once: its old name is gone and its new one came, in one place."""
+    out = list(names)
+    ends = {n: m for n in names if (n in was) != (n in now) and (m := NAMED.fullmatch(n))}
+    for old, a in ends.items():
+        same = [n for n, b in ends.items() if (a[1], a[3]) == (b[1], b[3])]
+        if old in was and len(same) == 2 and (new := next((n for n in same if n in now), None)):
+            out[out.index(new)] = f"{a[1]} {a[2]} is now {ends[new][2]}"
+            out.remove(old)
+    return out
+
+
 class Asked:
     """For each kind of change in an org: the replies after which the question that is open was asked again, and what the last draft in the same words wrote."""
 
@@ -119,13 +134,13 @@ class Asked:
         row = self._all().get(key) or {}
         if row.get("of") == of:
             return str(row.get("says") or "")
-        times, says = 1, ""
+        says = ""
         if row:
-            then, times = row.get("parts") or {}, int(row.get("times") or 1) + 1
-            names = [k for k in {**parts, **then} if parts.get(k) != then.get(k)]  # none: the design has another note, and what is written is the same
+            then = row.get("parts") or {}
+            names = _renamed([k for k in {**parts, **then} if parts.get(k) != then.get(k)], then, parts)  # none: the design has another note, and what is written is the same
             names = [*names[:5], f"{len(names) - 5} more"] if len(names) > 6 else names
-            says = f"Changed from an earlier draft of this{f' ({times} drafts)' if times > 2 else ''}: {', '.join(names)}.\n" if names else ""
-        self._put(key, {"of": of, "parts": parts, "times": times, "says": says})
+            says = f"Changed since I first wrote this: {', '.join(names)}.\n" if names else ""  # true of a draft they saw, and of one that was put right before anybody did (issue 830)
+        self._put(key, {"of": of, "parts": parts, "says": says})
         return says
 
     def over(self, state: dict, done: bool = True) -> None:

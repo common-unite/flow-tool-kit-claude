@@ -2492,7 +2492,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         if reader.needs:
             return {"build_mode": "records", "reads": reader.needs, "next": READ_ON}
     requests, ids, stay = chatbuild.build_requests(template_fields, by_page, known, {"template": template_id} if template_id else {}, facts["existing"],
-                                                     run.resuming)
+                                                     run.resuming, plan=plan)
     wrote, texts, dropped, same, new_fields, changes = (plan.get("build") or {}).get("wrote"), {}, [], [], set(), []
     whole_texts = {}
     apart: list = []
@@ -2529,7 +2529,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
                              "an empty answer, is said to the person as it is).")
         empty, texts = chatbuild.what_becomes(requests, ids, wrote, rows)
         onlyasked.emptied(plan, settings.get("folder") or ".", run.parts_left_out, ids, empty, texts, requests)
-        requests, ids, stay = chatbuild.build_requests(template_fields, by_page, known, {"template": template_id}, facts["existing"], run.resuming, empty)
+        requests, ids, stay = chatbuild.build_requests(template_fields, by_page, known, {"template": template_id}, facts["existing"], run.resuming, empty, plan)
         read_texts(chatbuild.emptied_unread(chatbuild.updates_of(requests, ids), rows))  # the guard (issue 296): no text is emptied unread, or unnamed
         if reader.needs:
             return {**reads_first, "reads": reader.needs}

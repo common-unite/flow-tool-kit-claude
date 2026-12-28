@@ -120,6 +120,23 @@ def inventory(flows, submission) -> tuple[list[dict], list[str]]:
                   for r in candidates(rows, on) if not r.get("Metadata")]
 
 
+def makes_contacts(rows: list[dict], form: str | None = None, form_id: str | None = None) -> tuple[str, bool] | None:
+    """(a flow of the org's own that is on, starts on a submission of this form, and makes a Contact or puts one on the submission, whether it puts it there); None where no definition that was read shows one.
+    The one that puts it there comes first."""
+    out = []
+    for r in rows:
+        found = definition((r.get("Definition") or r).get("Metadata")) if r.get("IsActive") is True else None
+        if found and found["start"]["object"] == SUBMISSION:
+            records, names, _ = starts_on(found["start"])
+            if form and (records or names) and form not in names and str(form_id or "-")[:15] not in {x[:15] for x in records}:
+                continue  # it starts for another form
+            sets = [str(a.get("field")) for kind in ("recordCreates", "recordUpdates") for x in found.get(kind) or [] for a in x.get("inputAssignments") or []]
+            links = any(f.removeprefix(N) == "Contact_1__c" for f in sets)
+            if links or any(x.get("object") == "Contact" for x in found.get("recordCreates") or []):
+                out.append((" ".join(str(found.get("label") or r["ApiName"]).replace("_", " ").replace('"', "'").split()), links))
+    return max(out, key=lambda x: x[1], default=None)
+
+
 # ---------------------------------------------------------------- the one flow this skill makes
 def soql_text(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
@@ -597,7 +614,7 @@ def decide(form: str, form_id: str | None, rows=(), submission: str | None = Non
 # ---------------------------------------------------------------- what is said of it, in the question, with the file and with the result
 def cannot_tell(form: str, unsure: list[dict]) -> str:
     return (f"I could not tell whether a staff notice already exists for the form {form}, so I give no flow for it. Here is what to look at in Setup, Flows: "
-            + "; ".join(f"{u['name']} is on: {u['why']}" for u in unsure) + ". If it emails staff about this form, keep it or turn it off. If it does not, tell me so and I make the flow.")
+            + "; ".join(f"{u['name']} is on: {u['why']}" for u in unsure) + ". If it emails staff about this form, keep it or turn it off. If it does not, tell me so and I write the flow's file for you.")
 
 
 def there_is(flow: dict) -> str:

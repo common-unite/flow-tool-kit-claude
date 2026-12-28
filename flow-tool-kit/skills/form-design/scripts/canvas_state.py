@@ -42,6 +42,7 @@ import canvasimages  # noqa: E402
 import sentstate  # noqa: E402
 import workplace  # noqa: E402
 import siblings  # noqa: E402  the plugin's version, for the first reply
+from formdesign import builtchange  # noqa: E402  the one next step of a form that is in an org
 
 STATE = "ftk-settings.json"
 STATE_VERSION = 1
@@ -303,12 +304,12 @@ def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, us
     except Unreadable as exc:
         print(f"Stopped: {exc}")
         return 1
-    return restore(state, loaded, into, config_path, use_canvas, code)
+    return restore(state, loaded, into, config_path, use_canvas, code, folder)
 
 
 def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False,
-            code: bool = False) -> int:
-    """Put these plans where every other step looks, and merge the canvas's settings."""
+            code: bool = False, folder: pathlib.Path | None = None) -> int:
+    """Put these plans where every other step looks, and merge the canvas's settings. folder: where the canvas's files were read to."""
     differs = []
     for entry, plan in loaded:
         target = into / "_forms" / entry["slug"] / "plan.json"
@@ -329,6 +330,8 @@ def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, co
         target = into / "_forms" / entry["slug"] / "plan.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+        if folder and builtchange.in_org(plan):
+            builtchange.came(target, folder / STATE, folder / entry["file"])
         print(f"{target}: the plan for {entry.get('name') or entry['slug']}, as the canvas holds it")
     holds = checked_holds(state.get("holds"))
     design = into / "_forms" / loaded[0][0]["slug"] / "design"
@@ -359,8 +362,10 @@ def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, co
     what = f"Your {names[0]} form" if len(names) == 1 else "Your forms " + ", ".join(names)
     where = f", for {org.get('name')}" if isinstance(org, dict) and org.get("name") else ""
     drawn = drawn_at(state) if code else state.get("written_on") or "on an earlier day"
+    built = [] if code else [into / "_forms" / entry["slug"] / "plan.json" for entry, plan in loaded if builtchange.in_org(plan)]
     print(f'The line for the reply, as it is: "{what}, last drawn {drawn}{where}." '
-          "Name no file. " + ("Then what it holds, below." if code else "Then do what the person asked: draw_plan.py on the plan, which publishes to the same canvas."))
+          "Name no file. " + ("Then what it holds, below." if code else "The command below puts it in the reply." if len(built) == len(loaded) else
+                              "Then do what the person asked: draw_plan.py on the plan, which publishes to the same canvas."))
     print("Under it, in this conversation's first reply only, as it is:")
     print(siblings.version_line())
     if code:
@@ -368,9 +373,13 @@ def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, co
             print("(This canvas kept no time of day: add the time the list of artifacts gives it to that line.)")
         say_for_code(state, loaded)
         return 0
-    if any((plan.get("build") or {}).get("template_id") for _, plan in loaded):
-        print("This form is in the org already. A change to it, one setting included, goes through build-template's changeform.py: "
-              "its --edits, its short list, one yes, and only the requests it prints. Never write to the form directly.")
+    if built:
+        print(f"{'This form is' if len(loaded) == 1 else ', '.join(e.get('name') or e['slug'] for e, p in loaded if builtchange.in_org(p)) + ':'} in the org already, so a change has one next step, one setting included: this command, with a line for each thing they asked. It prints "
+              "the question for them. After their yes the form is changed, and then this same canvas is drawn and published. Draw nothing before it, and never write to the form yourself.")
+        print("\n".join(builtchange.command(x) for x in built))
+        print("\n".join(builtchange.canvas_only(x) for x in built))
+        print("\n".join(builtchange.no_request(built, [f"{what}, last drawn {drawn}{where}.", siblings.version_line()])))
+        print("With no edit line it prints the form, each part's address, and how every other kind of change is written. Something else in the same message, an email say: --other \"<it, in their words>\" on this command.")
     return 0
 
 

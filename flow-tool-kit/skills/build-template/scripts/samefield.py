@@ -133,7 +133,7 @@ def find(plan: dict, field: dict, obj: str, facts, kinds: dict, same, party: str
     ours = {_developer(x) for x in names(plan, field)}  # of two that fit as well, the one with the question's own name: who opens it was read too
     take, offer = [], []
     for name, info in sorted(facts.own(obj).items()):
-        if _developer(name) in used or info["type"] not in kinds or name == str(field.get("field")).replace("*__", ""):
+        if _developer(name) in used or info["type"] not in kinds or fieldmeaning.plumbing(name) or name == str(field.get("field")).replace("*__", ""):
             continue
         alike = _same_label(words, info["label"])
         if not alike and _same_label(asked, info["label"]):

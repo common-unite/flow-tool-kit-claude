@@ -16,7 +16,7 @@ import html as _html
 import re
 
 from . import built  # noqa: F401  puts the plugin's shared lib on the path
-from emaillook import DEFAULT_STYLE, html, inner_body  # noqa: E402,F401  the one letterhead
+from emaillook import DEFAULT_STYLE, html, inner_body, organization  # noqa: E402,F401  the one letterhead
 
 OBJ = "FlowToolKit__Form_Submission__c"
 RESUME_LINK = "{{FlowToolKit__Internal_Resume_Link__c}}"

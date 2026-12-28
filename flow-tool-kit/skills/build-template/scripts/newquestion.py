@@ -38,9 +38,12 @@ LOOKS_NOW = re.compile(r"^This form has the look of |^This update |it is not kno
 FONTS = re.compile(r"^The canvas shows the fonts? (.+?), but Flow Tool Kit loads no font files, so (.+?) shows? instead")
 CONFIG, LAYOUT = re.compile(r"^No project config for this org .*: built as the (\w+) edition"), re.compile(r"^The (\w+) banner is a component this org does not have, and this build makes none")
 TAKES = re.compile(r"no longer (?!has these, and they stay)|\bemptie[sd]\b|takes? out|takes? off|taken off|\bis deleted\b|now saves to", re.I)  # a change that takes something away is shown before one that does not
+NAMED = re.compile(TAKES.pattern + r"|\btwice\b|\bthey stay on the form\b", re.I)  # and what is asked twice, or asked for and not done, is never one of "N more changes" (issue 830)
 QUOTE = re.compile(r'"([^"]*)"')
 SAID_SHORT = ((re.compile(r"\b(Page \d+) of \d+,"), r"\1,"), (re.compile(r", as the design no longer has (?:it|them):"), ":"), (re.compile(r" \(section \d+ of \d+\)"), ""), (re.compile(r'the question "([^"?]*)\??": its words from ("[^"]*") to ("\1\??")'), r"the question \2 is now \3"),
               (re.compile(r"the settings of its form \([^()]*\)"), "some of its settings"), (re.compile(re.escape(formchange.SAVES) + r" (\S+), in place of (\S+?)(?=[;.]?(?:\s|$))"), r"it now saves to \1, not \2"))
+SEVERAL = re.compile(r'asking the question "[^"]*"(?:; the question "[^"]*")+')
+DOWN = re.compile(r" The pages? after it moves? one down\.$")
 NO_UNDO = "No undo: the way back is an earlier version of the canvas."
 CHANGES = "What changes on the form:"
 REWRITES = "Every section is written again, and a page no longer on the canvas is deleted. No undo: the way back is an earlier version of the canvas."
@@ -59,8 +62,61 @@ def _cap(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def asked(labels) -> str:
+    """What a new page or section asks, by the words it has on the form: as many as a line has room for, and the others counted."""
+    labels = [_brief(x) for x in labels]
+    return next((x for n in (6, 5, 4, 3) if onequestion.count(x := _listed(labels, n)) <= 13), _count(len(labels), "question"))
+
+
 def _named(labels, n: int) -> str:
     return _listed([_brief(x) for x in dict.fromkeys(labels)], n)
+
+
+# ---------------------------------------------------------------- pages and sections that come, go and move (issue 830)
+def the_pages(pages: list) -> list[str]:
+    """What becomes of the form's pages, never by a list of numbers. pages: (its name, its number now or None, its number after it, the sections of a new one, its questions), in their new order."""
+    name = lambda x: _brief(x[0]) or f"the page that was number {x[1]}"  # noqa: E731
+    out = [f"{cb.page_name(x[2], _brief(x[0]))}, is new{f', with {_listed(map(_brief, its), 3)}' if (its := [s for s in x[3] if s != x[0]]) else ''}{(',' if its else '') + f' and asks {asked(x[4])}' if x[4] else ''}." for x in pages if x[1] is None]
+    stay = [x for x in pages if x[1] is not None]
+    was, order = [x[1] for x in stay], sorted(x[1] for x in stay)
+    off = [n for n, x in enumerate(was) if x != order[n]]
+    alone = next((n for n in off if (rest := was[:n] + was[n + 1:]) == sorted(rest)), None)
+    if len(off) == 2:
+        a, b = (stay[n] for n in off)
+        return [*out, f"{_cap(name(a))} and {name(b)} change places: {name(a)} is now page {a[2]}, and {name(b)} page {b[2]}."]
+    if alone is not None:
+        x = stay[alone]
+        return [*out, f"{_cap(name(x))} moves from page {x[1]} to page {x[2]}. The other pages keep their order."]
+    if off:
+        return [*out, f"The pages are now in this order: {'; '.join(name(x) for x in pages)}."]
+    first = min((x[2] for x in pages if x[1] is None), default=len(pages))
+    after = [x for x in stay if x[2] > first]
+    if len(out) == 1 and after and all(x[2] == x[1] + 1 for x in after):
+        return [f"{out[0]} The page{'s after it move' if len(after) > 1 else ' after it moves'} one down."]
+    return [*out, *(["The other pages keep their order."] if out and after else [])]
+
+
+def on_two_pages(titles: list, stays: str, goes: str, comes: bool, some=()) -> str:
+    """Sections the form would then have twice, as nothing moves one to another page. stays, goes: each page, by its number and name. comes: this change puts them there. some: the questions of it, when
+    not every one of them is asked on the other page."""
+    one, its = len(titles) == 1, _listed(map(_brief, titles), 5)
+    if some:
+        return f"{its} stays on {stays}, and {_named(some, 3)} {'is' if len(some) == 1 else 'are'} then asked twice. Take that section out in Form Builder."
+    if comes:
+        return f"{its} go{'es' if one else ''} on {goes}. The old one{'' if one else 's'} stay{'s' if one else ''} on {stays}, so {'its' if one else 'their'} questions are asked twice until you delete {'it' if one else 'them'} in Form Builder."
+    return f"{its} {'is' if one else 'are'} on the form twice: on {stays} too, left from an earlier change. Delete {'that one' if one else 'those'} in Form Builder, so nobody is asked twice."
+
+
+STAYS = "The design no longer has these"
+
+
+def they_stay(left: list) -> str:
+    """What the design no longer has. Nothing of it is deleted."""
+    pages = [f"the page {x.get('title') or 'untitled'}" for x in left if x["what"] == "page"]
+    said = [*pages, *(f"the section {x.get('title') or 'untitled'}" for x in left if x["what"] == "section" and not x.get("with_its_page") and not x.get("twice"))]
+    last = f", as the last page{'' if len(pages) == 1 else 's'}" if pages else ""
+    said[len(pages) - 1:len(pages)] = [f"{said[len(pages) - 1]}{last}"] if pages else []
+    return f"{STAYS}, and they stay on the form: {', '.join(said)}. To take {'it' if len(said) == 1 else 'one'} off, delete it in Form Builder." if said else ""
 
 
 # ---------------------------------------------------------------- the lines, each from what the plan and the org say
@@ -159,15 +215,17 @@ def in_short(change: str) -> str:
     change = QUOTE.sub(lambda m: f'"{_brief(m[1], 8)}"' if len(m[1].split()) > 8 else m[0], change)
     for find, say in SAID_SHORT:
         change = find.sub(say, change)
-    return change
+    return SEVERAL.sub(lambda m: f"asking {asked(QUOTE.findall(m[0]))}", change)
 
 
 def the_changes(lines: list):
     """What an update changes, each a line of its own. What takes something away comes first where not all of them fit, and the others are counted."""
     lines = [SHORT.get(y.rstrip("."), onequestion.plainly(in_short(y))) for x in lines if (y := x.removeprefix("- "))]
-    first, whole = sorted(lines, key=lambda x: not TAKES.search(x)), [y for x in lines for y in onequestion.spread(x)]
+    first, whole = sorted(lines, key=lambda x: (not NAMED.search(x), not TAKES.search(x))), [y for x in lines for y in onequestion.spread(x)]
+    must = sum(bool(NAMED.search(x)) for x in lines)
 
     def say(n):
+        n = max(n, must)
         if len(lines) <= n:
             return whole if len(whole) <= n else lines
         return [*first[:n], f"And {_count(len(lines) - n, 'more change')}{', none of which takes anything away' if not TAKES.search(first[n]) else ''}: ask, and I list every one."]
@@ -209,9 +267,9 @@ def look_changes(look: list) -> list[str]:
 def changed(lines: list) -> list[str]:
     """formchange's list without what the question says itself: its heading, that the rest stays, and the way back. When the texts it empties are all that changes, each is a line of that list already."""
     listed = any(x.startswith("- ") and x.endswith(" is emptied.") for x in lines)
-    takes = any(x.startswith(("It takes off ", "It empties ")) for x in lines)
+    takes, stays = (any(x.startswith(those) for x in lines) for those in (("It takes off ", "It empties "), STAYS))
     return [IMAGE.sub(r"\1 changes", STYLES.sub(r"\1", x)) for x in lines if x not in (formchange.HEAD, formchange.REST) and formchange.WAY_BACK not in x
-            and not (listed and x.startswith(cb.EMPTIED)) and not (takes and x == formchange.NOTHING)]
+            and not (listed and x.startswith(cb.EMPTIED)) and not ((takes or stays) and x == formchange.NOTHING) and not (stays and x.endswith("numbered again, in the same order."))]
 
 
 def every_change(changes: list, look: list, header=()) -> list[str]:

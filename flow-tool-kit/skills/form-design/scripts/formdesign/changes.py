@@ -1,11 +1,11 @@
 """What a chat writes for a change of a drawn design, as the edits the plan takes (issue 828).
 
-Two things had to be put together by hand from the plan: a move (the question taken out, and its section's questions written again in their new order) and a new question (its field, control and
-place). A chat looked in the scripts for both, and a rule had no way at all. Each is one line now, worked out here before anything else reads the list:
+A move, a new question and a rule were put together by hand from the plan, and a chat looked in the scripts for each. Each is one line now, worked out here before anything else reads the list:
 
     {"at": "field[grade]", "after": "field[phone]"}                                          a move, in its section or to another
     {"at": "pages[0].sections[2]", "show_when": "Date of birth = under 18"}                   a rule, in the words a spec has for one
     {"at": "pages[0].sections[1]", "add": {"label": "Swim level", "type": "select", "options": ["Beginner", "Advanced"], "after": "Grade"}}      a new question (new_question.py)
+    {"new_page": ...}, {"page": "Review", "before": "Address"}                                a page that comes or moves (pageedits.py)
 
 And a setting that is none is refused with those there are: `title` on a section was written, changed nothing, and the run said that it was applied.
 Python 3 standard library only.
@@ -18,6 +18,7 @@ import json
 import pathlib
 
 from . import askedfor, edits, planrules, replycheck
+import pageedits  # the shared lib is on the path through planrules
 
 SHAPES = """A change is one JSON list, each line of it one of these:
   {"at": "field[<id>].label", "set": "<new words>"}     (required true or false, help, options ["A", "B"], widths [desktop, tablet, phone] of 12)
@@ -25,6 +26,7 @@ SHAPES = """A change is one JSON list, each line of it one of these:
   {"at": "field[<id>]", "after": "field[<id>]"}     (a move; after a section's path: first in that section; after null: first in its own. A section moves the same way)
   {"at": "pages[0].sections[1]", "add": {"label": "<its words>", "type": "<kind>", "after": "<a label>", "required": false}}     (a new question, its field and control worked out here; kinds: %s)
   {"at": "field[<id>]", "show_when": "<a question's label> = <its answer, or an age such as under 18>"}     (or a section or a page, by its path; null: always shown)
+%s
 Every id and path: %s"""
 # What a person would call a setting, by the name it has here
 CALLED = {"question": {"title": "label", "name": "label", "text": "label", "choices": "options", "type": "control", "width": "widths", "help_text": "help", "rule": "condition"},
@@ -37,7 +39,7 @@ LISTS = {"options": '["A", "B"]', "widths": "[6, 6, 12]"}
 def shapes(command: str) -> str:
     """The lines an edits list is made of. `command`: the one that prints every id and path."""
     import new_question  # beside this folder's parent, which every caller runs from
-    return SHAPES % (", ".join(new_question.TYPES), command)
+    return SHAPES % (", ".join(new_question.TYPES), pageedits.shapes("  "), command)
 
 
 def next_change(command: str, listing: str) -> list[str]:
@@ -167,6 +169,11 @@ def native(plan: dict, given: list, folder: pathlib.Path) -> list:
     source = {f.get("id") for f in (planrules.load_ir(plan, folder) or {}).get("fields") or []} if theirs else set()
     for n, edit in enumerate(given, 1):
         try:
+            if pageedits.is_one(edit):
+                out.append(edit)
+                continue
+            if pageedits.tried(edit) and set(edit) - {"at", *edits.ACTIONS, "after", "show_when"}:
+                raise edits.EditError(f"a page is added or moved like this:\n{pageedits.shapes()}")
             if set(edit) in ({"at", "add"}, {"section", "add"}) and isinstance(edit["add"], dict):
                 out.append({"section": _section(plan, edit.get("at") or edit["section"]), "add": edit["add"]})
                 continue
@@ -178,7 +185,7 @@ def native(plan: dict, given: list, folder: pathlib.Path) -> list:
             why = str(why).split("edit 1 of 1: ", 1)[-1]
             raise edits.EditError(f"edit {n} of {len(given)}: {why}" if len(given) > 1 else why) from None
         out += made
-    if any("add" in x for x in out):
+    if any("add" in x or pageedits.is_one(x) for x in out):
         import new_question
         try:
             return new_question.as_edits(plan, out, folder)
